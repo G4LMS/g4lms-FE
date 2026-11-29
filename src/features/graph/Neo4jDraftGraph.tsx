@@ -860,7 +860,17 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
       nodes.push(sessionNode);
       nodeById.set(sessionNodeId, sessionNode);
 
-      props.lessons.forEach((lesson) => {
+      const hasLessonWarning = (l: ChapterLessonItem) =>
+        Boolean(l.hasWarning || (l.assessment && l.assessment.verdict !== 'supported'));
+      const filteredLessons = props.lessons.filter((l) => {
+        if (statusFilter === 'pending') return l.decision === 'PENDING';
+        if (statusFilter === 'warn') return hasLessonWarning(l);
+        if (statusFilter === 'approved') return l.decision === 'APPROVE' || l.decision === 'EDIT';
+        if (statusFilter === 'rejected') return l.decision === 'REJECT';
+        return true;
+      });
+
+      filteredLessons.forEach((lesson) => {
         const label: NodeLabel = lesson.level === 'topic' ? 'Topic' : 'Concept';
         const hasWarning = Boolean(
           lesson.hasWarning || (lesson.assessment && lesson.assessment.verdict !== 'supported'),
@@ -3751,7 +3761,7 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
               onClick={() => setGraphLayer('full')}
               title="Kết hợp cả Tài liệu/Chunk và Thực thể với liên kết MENTIONED_IN"
             >
-              <Layers size={12} /> Đồ thị đầy đủ ({entityTotal + chunkTotal})
+              <Layers size={12} /> Đầy đủ ({entityTotal + chunkTotal})
             </button>
             <button
               type="button"
@@ -3776,7 +3786,7 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
                   : 'Chưa có trích dẫn trang nguồn cho đồ thị này'
               }
             >
-              <FileText size={12} /> Tài liệu &amp; Chunk ({chunkTotal})
+              <FileText size={12} /> Tài liệu ({chunkTotal})
             </button>
           </div>
         )}
@@ -3882,11 +3892,11 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
           )}
         </div>
 
-        {props.mode === 'relations' && (
+        {overviewStats.total > 0 && (
           <div className="lesson-filter-pills">
             {(
               [
-                ['all', `Tất cả (${props.relations.length})`],
+                ['all', `Tất cả (${overviewStats.total})`],
                 ['pending', `Chờ duyệt (${overviewStats.pending})`],
                 ...(overviewStats.warn > 0
                   ? [['warn', `Cần chú ý (${overviewStats.warn})`]]

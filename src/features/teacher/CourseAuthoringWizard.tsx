@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Eye,
@@ -19,6 +20,7 @@ import {
   Maximize2,
   Minimize2,
   PanelLeft,
+  PanelLeftClose,
   Pencil,
   Play,
   Plus,
@@ -197,6 +199,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
   const [expandedLessonIds, setExpandedLessonIds] = useState<Record<string, boolean>>({});
   const [d2ViewMode, setD2ViewMode] = useState<'graph' | 'list'>('graph');
   const [d2SidebarCollapsed, setD2SidebarCollapsed] = useState(false);
+  const [d2UploadDrawerOpen, setD2UploadDrawerOpen] = useState(false);
   const [manualLessonCanvas, setManualLessonCanvas] = useState(false);
   const [d2CreateTrigger, setD2CreateTrigger] = useState(0);
 
@@ -204,12 +207,18 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
     setLessonFilter('all');
     setExpandedLessonIds({});
     setEditingLessonId(null);
+    setD2UploadDrawerOpen(false);
     setManualLessonCanvas(false);
     setD2CreateTrigger(0);
   }, [selectedChapterId]);
 
   // Maximize / Focus layout state
   const [isExpanded, setIsExpanded] = useState(false);
+  useEffect(() => {
+    if (step !== 2 && step !== 3 && isExpanded) {
+      setIsExpanded(false);
+    }
+  }, [step, isExpanded]);
   useEffect(() => {
     if (!isExpanded) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -728,6 +737,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       }
       const uploadedCount = chapterFiles.length;
       setChapterFiles([]);
+      setD2UploadDrawerOpen(false);
       setMessage(`Đã tải ${uploadedCount} tài liệu lên ${currentChapter.title} (Revision ${latestRevision}). Bấm "Sinh bài học (Lesson Job)" để AI tạo bài học.`);
       await loadOutline();
       await loadChapterLessons(currentChapter.id);
@@ -762,6 +772,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       };
       setActiveJob(nextJob);
       setPendingJobs((prev) => (prev.some((j) => j.jobId === jobId) ? prev : [nextJob, ...prev]));
+      setD2UploadDrawerOpen(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể khởi chạy Lesson Job.');
       void refreshPendingJobs();
@@ -1496,7 +1507,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
         </div>
       )}
 
-      {step === 2 && sourceReadiness && (
+      {step === 2 && sourceReadiness && (sourceReadiness.status !== 'ready' || (sourceReadiness.ocrPages?.length ?? 0) > 0 || sourceReadiness.warnings.length > 0 || lessons.length === 0) && (
         <div
           className={`wizard-banner compact ${sourceReadiness.status === 'blocked' ? 'error' : sourceReadiness.status === 'ready' ? 'success' : 'warn'}`}
           style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}
@@ -1642,7 +1653,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             <div>
               <h3>D1. Khung môn học — {courseName}</h3>
               <p className="muted-s">
-                Tải đề cương để AI tạo khung Buổi học & Chuẩn đầu ra (LO). Chỉ sau khi duyệt (<code>OUTLINE_APPROVED</code>) mới được gắn tài liệu buổi học.
+                Tải đề cương để AI tạo khung Chương &amp; Chuẩn đầu ra (LO). Chỉ sau khi duyệt (<code>OUTLINE_APPROVED</code>) mới được gắn tài liệu chương.
               </p>
             </div>
             <div className="wizard-badges">
@@ -1681,7 +1692,10 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             {/* Learning Outcomes */}
             <div className="wizard-card">
               <div className="wizard-card-head">
-                <h4>Chuẩn đầu ra (Learning Outcomes)</h4>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <h4>Chuẩn đầu ra (Learning Outcomes)</h4>
+                  <span className="pill-badge muted">{outline.learningOutcomes.length}</span>
+                </div>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
@@ -1704,9 +1718,9 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
               ) : (
                 <div className="wizard-list">
                   {outline.learningOutcomes.map((lo, idx) => (
-                    <div key={idx} className="wizard-row-edit">
+                    <div key={idx} className="wizard-row-edit lo-row">
                       <input
-                        style={{ width: 84 }}
+                        style={{ width: 88, flexShrink: 0 }}
                         disabled={busy || step1Done}
                         value={lo.code}
                         onChange={(e) =>
@@ -1716,8 +1730,9 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                           }))
                         }
                       />
-                      <input
-                        style={{ flex: 1 }}
+                      <textarea
+                        rows={2}
+                        className="d1-lo-desc"
                         disabled={busy || step1Done}
                         value={lo.description}
                         onChange={(e) =>
@@ -1752,7 +1767,10 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             {/* Chapters */}
             <div className="wizard-card">
               <div className="wizard-card-head">
-                <h4>Danh sách Buổi học</h4>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <h4>Danh sách Chương</h4>
+                  <span className="pill-badge muted">{outline.chapters.length}</span>
+                </div>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
@@ -1764,7 +1782,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                         ...prev.chapters,
                         {
                           id: `ch${prev.chapters.length + 1}`,
-                          title: `Buổi học ${prev.chapters.length + 1}: Nội dung mới`,
+                          title: `Chương ${prev.chapters.length + 1}: Nội dung mới`,
                           loCodes: prev.learningOutcomes[0] ? [prev.learningOutcomes[0].code] : [],
                           state: 'DRAFT',
                           revision: 1,
@@ -1774,17 +1792,17 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                     }))
                   }
                 >
-                  <Plus size={12} /> Thêm buổi học
+                  <Plus size={12} /> Thêm chương
                 </button>
               </div>
               {outline.chapters.length === 0 ? (
-                <p className="muted-s">Chưa có Buổi học nào. Hãy tải đề cương PDF hoặc bấm "Thêm buổi học".</p>
+                <p className="muted-s">Chưa có Chương nào. Hãy tải đề cương PDF hoặc bấm "Thêm chương".</p>
               ) : (
                 <div className="wizard-list">
                   {outline.chapters.map((ch, idx) => (
                     <div key={ch.id} className="wizard-row-edit">
                       <span className="pill-badge muted" title={ch.id} style={{ flexShrink: 0 }}>
-                        {ch.sessionLabel ? `Buổi ${ch.sessionLabel}` : `Buổi ${idx + 1}`}
+                        {ch.sessionLabel ? `Chương ${ch.sessionLabel}` : `Chương ${idx + 1}`}
                       </span>
                       <input
                         style={{ flex: 1 }}
@@ -1800,7 +1818,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label="Xóa buổi học"
+                        aria-label="Xóa chương"
                         disabled={busy || step1Done}
                         onClick={() =>
                           setOutline((prev) => ({
@@ -1818,207 +1836,439 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             </div>
           </div>
 
-          <div className="wizard-footer-actions">
-            <button type="button" className="btn btn-outline" disabled={busy || step1Done} onClick={handleSaveOutlineDraft}>
-              <Save size={13} /> Lưu bản nháp
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || step1Done || outline.chapters.length === 0 || outline.learningOutcomes.length === 0}
-              onClick={handleApproveOutline}
-            >
-              <CheckCircle2 size={13} /> Duyệt khung môn học (OUTLINE_APPROVED)
-            </button>
-            {step1Done && (
-              <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>
-                Sang Bước 2: Bài học theo buổi học <ArrowRight size={13} />
+          <div className="wizard-footer-actions d1-sticky-footer">
+            <span className="muted-s d1-footer-summary">
+              {outline.learningOutcomes.length} chuẩn đầu ra · {outline.chapters.length} chương
+            </span>
+            <div className="d1-footer-buttons">
+              <button type="button" className="btn btn-outline" disabled={busy || step1Done} onClick={handleSaveOutlineDraft}>
+                <Save size={13} /> Lưu bản nháp
               </button>
-            )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || step1Done || outline.chapters.length === 0 || outline.learningOutcomes.length === 0}
+                onClick={handleApproveOutline}
+              >
+                <CheckCircle2 size={13} /> Duyệt khung môn học (OUTLINE_APPROVED)
+              </button>
+              {step1Done && (
+                <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>
+                  Sang Bước 2: Bài học theo chương <ArrowRight size={13} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {/* STEP 2: D2 CHAPTER LESSONS */}
-      {step === 2 && (
-        <div className="wizard-panel d2-workspace-full">
-          <div className="d2-compact-head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <button
-                type="button"
-                className="btn btn-outline sm"
-                onClick={() => setD2SidebarCollapsed((c) => !c)}
-                title={d2SidebarCollapsed ? 'Hiện danh sách chương' : 'Thu gọn danh sách chương để mở rộng đồ thị'}
-              >
-                <PanelLeft size={13} /> {d2SidebarCollapsed ? `Chương (${approvedChapters.length}/${outline.chapters.length})` : ''}
-              </button>
-              <h3 style={{ margin: 0, fontSize: 15 }}>D2. Bài học theo chương</h3>
-              <span className="pill-badge muted">{approvedChapters.length}/{outline.chapters.length} đã duyệt</span>
-            </div>
-            <button type="button" className="btn btn-primary sm" onClick={() => setStep(3)} disabled={!step2Done}>
-              Sang Bước 3: Nối Bản tạm từng chương <ArrowRight size={13} />
-            </button>
-          </div>
+      {step === 2 && (() => {
+        const currentChapterIdx = currentChapter
+          ? outline.chapters.findIndex((c) => c.id === currentChapter.id)
+          : -1;
+        const prevChapter = currentChapterIdx > 0 ? outline.chapters[currentChapterIdx - 1] : null;
+        const nextChapter =
+          currentChapterIdx >= 0 && currentChapterIdx < outline.chapters.length - 1
+            ? outline.chapters[currentChapterIdx + 1]
+            : null;
+        const hasContentOrCanvas = lessons.length > 0 || manualLessonCanvas;
+        const hasWarn = (l: ChapterLessonItem) =>
+          Boolean(l.hasWarning || (l.assessment && l.assessment.verdict !== 'supported'));
+        const pendingCount = lessons.filter((l) => l.decision === 'PENDING').length;
+        const warnCount = lessons.filter(hasWarn).length;
+        const approvedCount = lessons.filter((l) => l.decision === 'APPROVE' || l.decision === 'EDIT').length;
+        const rejectedCount = lessons.filter((l) => l.decision === 'REJECT').length;
+        const reviewedCount = lessons.length - pendingCount;
+        const visibleLessons = lessons.filter((l) => {
+          if (lessonFilter === 'pending') return l.decision === 'PENDING';
+          if (lessonFilter === 'warn') return hasWarn(l);
+          if (lessonFilter === 'approved') return l.decision === 'APPROVE' || l.decision === 'EDIT';
+          if (lessonFilter === 'rejected') return l.decision === 'REJECT';
+          return true;
+        });
+        const anyExpanded = visibleLessons.some((l) => expandedLessonIds[l.id]);
+        const toggleAllVisible = () => {
+          if (anyExpanded) {
+            setExpandedLessonIds({});
+          } else {
+            const next: Record<string, boolean> = {};
+            visibleLessons.forEach((l) => {
+              next[l.id] = true;
+            });
+            setExpandedLessonIds(next);
+          }
+        };
+        const nextPendingChapter = currentChapter
+          ? outline.chapters.find(
+              (c) => c.id !== currentChapter.id && c.state !== 'LESSON_APPROVED' && c.state !== 'PUBLISHED',
+            )
+          : null;
+        const hasStep3ActionInApproval =
+          Boolean(currentChapter && lessons.length > 0 && currentChapter.state === 'LESSON_APPROVED' && !nextPendingChapter && step2Done);
 
-          <div className={`wizard-split full-height${d2SidebarCollapsed ? ' rail-collapsed' : ''}`}>
-            {/* Session sidebar */}
+        return (
+          <div className={`wizard-panel d2-workspace-full${d2SidebarCollapsed ? ' rail-collapsed' : ''}`}>
             {!d2SidebarCollapsed && (
-              <aside className="wizard-chapter-list">
-                {outline.chapters.map((ch) => (
+              <aside className="d2-chapter-rail">
+                <div className="d2-rail-head">
+                  <div>
+                    <b>Chương học</b>
+                    <small>{approvedChapters.length}/{outline.chapters.length} đã duyệt</small>
+                  </div>
                   <button
-                    key={ch.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedChapterId(ch.id);
-                      setChapterFiles([]);
-                    }}
-                    className={`wizard-chapter-item${selectedChapterId === ch.id ? ' on' : ''}`}
+                    className="btn btn-outline sm"
+                    onClick={() => setD2SidebarCollapsed(true)}
+                    title="Thu gọn thanh chương để mở rộng đồ thị"
                   >
-                    <div>
-                      <b>{ch.title}</b>
-                      <small>Rev {ch.revision} · {ch.documentCount ?? 0} tài liệu</small>
-                    </div>
-                    <span className={`pill-badge ${CHAPTER_STATE_LABEL[ch.state].tone}`}>
-                      {CHAPTER_STATE_LABEL[ch.state].text}
-                    </span>
+                    <PanelLeftClose size={13} />
                   </button>
-                ))}
+                </div>
+
+                <div className="d2-chapter-list">
+                  {outline.chapters.map((ch) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedChapterId(ch.id);
+                        setChapterFiles([]);
+                      }}
+                      className={`wizard-chapter-item${selectedChapterId === ch.id ? ' on' : ''}`}
+                    >
+                      <div>
+                        <b>{ch.title}</b>
+                        <small>Rev {ch.revision} · {ch.documentCount ?? 0} tài liệu</small>
+                      </div>
+                      <span className={`pill-badge ${CHAPTER_STATE_LABEL[ch.state].tone}`}>
+                        {CHAPTER_STATE_LABEL[ch.state].text}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className={`d3-chain-master-card${step2Done ? ' complete' : ''}`}>
+                  <div className="d3-chain-master-row">
+                    <CheckCircle2 size={14} />
+                    <b>{approvedChapters.length}/{outline.chapters.length} chương đã duyệt</b>
+                  </div>
+                  <small>
+                    {step2Done
+                      ? 'Sẵn sàng chuyển sang Bước 3 để nối Bản tạm.'
+                      : 'Duyệt bài học ở từng chương để mở khóa Bước 3.'}
+                  </small>
+                  <button
+                    type="button"
+                    className="btn btn-primary sm"
+                    style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+                    disabled={!step2Done}
+                    onClick={() => setStep(3)}
+                  >
+                    Sang Bước 3: Nối Bản tạm <ArrowRight size={12} />
+                  </button>
+                </div>
               </aside>
             )}
 
-            {/* Selected Session Workspace */}
-            <div className="wizard-chapter-main full-height">
+            <div className="d2-workspace-main">
               {!currentChapter ? (
-                <p className="muted-s">Chọn một chương bên trái để bắt đầu.</p>
+                <div className="d2-empty-stage">
+                  <p className="muted-s">Chọn một chương bên trái để bắt đầu.</p>
+                </div>
               ) : (
                 <>
-                  <div className="wizard-card-head compact">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <h4 style={{ margin: 0 }}>{currentChapter.title}</h4>
+                  <div className="d2-toolbar">
+                    <div className="d2-toolbar-left">
+                      {d2SidebarCollapsed && (
+                        <button
+                          type="button"
+                          className="btn btn-outline sm"
+                          onClick={() => setD2SidebarCollapsed(false)}
+                          title="Hiện danh sách chương"
+                        >
+                          <PanelLeft size={13} /> Chương ({approvedChapters.length}/{outline.chapters.length})
+                        </button>
+                      )}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline sm"
+                          disabled={!prevChapter}
+                          title={prevChapter ? prevChapter.title : 'Chương đầu tiên'}
+                          onClick={() => {
+                            if (prevChapter) {
+                              setSelectedChapterId(prevChapter.id);
+                              setChapterFiles([]);
+                            }
+                          }}
+                        >
+                          <ChevronLeft size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline sm"
+                          disabled={!nextChapter}
+                          title={nextChapter ? nextChapter.title : 'Chương cuối cùng'}
+                          onClick={() => {
+                            if (nextChapter) {
+                              setSelectedChapterId(nextChapter.id);
+                              setChapterFiles([]);
+                            }
+                          }}
+                        >
+                          <ChevronRight size={13} />
+                        </button>
+                      </div>
+                      <b title={currentChapter.title} className="d2-chapter-title">{currentChapter.title}</b>
                       <span className={`pill-badge ${CHAPTER_STATE_LABEL[currentChapter.state].tone}`}>
                         {CHAPTER_STATE_LABEL[currentChapter.state].text}
                       </span>
                       <span className="pill-badge muted">Rev {currentChapter.revision}</span>
+                      {lessons.length > 0 && (
+                        <span className="lesson-progress-pill">
+                          {reviewedCount}/{lessons.length} đã xử lý
+                        </span>
+                      )}
                     </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+
+                    <div className="d2-toolbar-actions">
+                      {hasContentOrCanvas && (
+                        <>
+                          <div className="kg-view-switch" role="tablist" aria-label="Chế độ xem bài học">
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={d2ViewMode === 'graph'}
+                              className={d2ViewMode === 'graph' ? 'on' : ''}
+                              onClick={() => setD2ViewMode('graph')}
+                            >
+                              <Share2 size={12} style={{ marginRight: 4 }} /> Đồ thị
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={d2ViewMode === 'list'}
+                              className={d2ViewMode === 'list' ? 'on' : ''}
+                              onClick={() => setD2ViewMode('list')}
+                            >
+                              <List size={12} style={{ marginRight: 4 }} /> Danh sách ({lessons.length})
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            className={`btn btn-outline sm${d2UploadDrawerOpen || chapterFiles.length > 0 ? ' on' : ''}`}
+                            onClick={() => setD2UploadDrawerOpen((o) => !o)}
+                            title="Tải thêm tài liệu, chạy lại AI sinh bài học hoặc hủy bản nháp"
+                          >
+                            <Upload size={12} /> Tài liệu ({currentChapter.documentCount ?? 0})
+                          </button>
+
+                          {d2ViewMode === 'list' && (
+                            <button type="button" className="btn btn-outline sm" onClick={toggleAllVisible}>
+                              {anyExpanded ? 'Thu gọn' : 'Mở chi tiết'}
+                            </button>
+                          )}
+                        </>
+                      )}
+
                       {currentChapter.state === 'PUBLISHED' && (
                         <button type="button" className="btn btn-outline sm" disabled={busy || isEditLocked} onClick={handleReopenChapter}>
                           <RotateCcw size={13} /> Mở lại
                         </button>
                       )}
+
                       {lessons.length > 0 && (
-                        <button type="button" className="btn btn-danger sm" disabled={busy || chapterLocked} onClick={handleDiscardChapterDraft}>
-                          <Trash2 size={13} /> Hủy nháp
+                        currentChapter.state === 'LESSON_APPROVED' ? (
+                          <>
+                            <span className="pill-badge green">
+                              <CheckCircle2 size={12} /> Đã duyệt
+                            </span>
+                            {nextPendingChapter ? (
+                              <button
+                                type="button"
+                                className="btn btn-primary sm"
+                                onClick={() => {
+                                  setSelectedChapterId(nextPendingChapter.id);
+                                  setChapterFiles([]);
+                                }}
+                              >
+                                Chương tiếp <ArrowRight size={12} />
+                              </button>
+                            ) : step2Done ? (
+                              <button type="button" className="btn btn-primary sm" onClick={() => setStep(3)}>
+                                Sang Bước 3 <ArrowRight size={12} />
+                              </button>
+                            ) : null}
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary sm"
+                            disabled={busy || chapterLocked || lessons.every((l) => l.decision === 'REJECT')}
+                            title={
+                              chapterLocked
+                                ? 'Chương đã được xuất bản và khóa chỉnh sửa.'
+                                : 'Duyệt toàn bộ bài học hợp lệ và hoàn tất chương này trong 1 lần bấm'
+                            }
+                            onClick={() => void handleApproveAllAndCompleteChapter()}
+                          >
+                            <CheckCircle2 size={13} /> {busy ? 'Đang xử lý...' : 'Duyệt tất cả & Hoàn tất'}
+                          </button>
+                        )
+                      )}
+
+                      {step2Done && !hasStep3ActionInApproval && (
+                        <button type="button" className="btn btn-outline sm" onClick={() => setStep(3)}>
+                          Bước 3 <ArrowRight size={12} />
                         </button>
                       )}
                     </div>
                   </div>
 
-                  {/* Upload & Generate Lesson Job */}
-                  <div className="wizard-upload-row">
-                    <label className="wizard-file-box">
-                      <FileText size={15} />
-                      <span>
-                        {chapterFiles.length > 0
-                          ? (chapterFiles.length === 1
-                            ? chapterFiles[0].name
-                            : `Đã chọn ${chapterFiles.length} tệp: ${chapterFiles.map((f) => f.name).join(', ')}`)
-                          : 'Chọn tệp tài liệu buổi học (PDF, Slide, Word)...'}
-                      </span>
-                      <input
-                        key={currentChapter.id}
-                        type="file"
-                        accept="application/pdf,.pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx"
-                        multiple
-                        hidden
+                  {hasContentOrCanvas && (d2UploadDrawerOpen || chapterFiles.length > 0) && (
+                    <div className="d2-upload-drawer">
+                      <label className="wizard-file-box">
+                        <FileText size={14} />
+                        <span>
+                          {chapterFiles.length > 0
+                            ? (chapterFiles.length === 1
+                              ? chapterFiles[0].name
+                              : `Đã chọn ${chapterFiles.length} tệp: ${chapterFiles.map((f) => f.name).join(', ')}`)
+                            : 'Chọn tệp tài liệu chương (PDF, Slide, Word)...'}
+                        </span>
+                        <input
+                          key={currentChapter.id}
+                          type="file"
+                          accept="application/pdf,.pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx"
+                          multiple
+                          hidden
+                          disabled={busy || chapterLocked}
+                          onChange={(e) => setChapterFiles(Array.from(e.target.files ?? []))}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-outline sm"
+                        disabled={busy || chapterFiles.length === 0 || chapterLocked}
+                        onClick={handleUploadChapterDoc}
+                      >
+                        <Upload size={12} /> Tải lên{chapterFiles.length > 1 ? ` (${chapterFiles.length})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary sm"
                         disabled={busy || chapterLocked}
-                        onChange={(e) => setChapterFiles(Array.from(e.target.files ?? []))}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      disabled={busy || chapterFiles.length === 0 || chapterLocked}
-                      onClick={handleUploadChapterDoc}
-                    >
-                      <Upload size={13} /> Tải lên{chapterFiles.length > 1 ? ` (${chapterFiles.length})` : ''}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy || chapterLocked}
-                      onClick={handleRunLessonJob}
-                    >
-                      <Play size={13} /> Sinh bài học
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      disabled={busy || chapterLocked}
-                      onClick={() => {
-                        setLessonFilter('all');
-                        setD2ViewMode('graph');
-                        setManualLessonCanvas(true);
-                        setD2CreateTrigger((c) => c + 1);
-                      }}
-                      title="Tạo nút bài học thủ công không cần AI hoặc PDF"
-                    >
-                      <Plus size={13} /> Thêm nút thủ công
-                    </button>
-                  </div>
-
-                  {/* Paginated Lessons Review List */}
-                  {lessons.length === 0 && !manualLessonCanvas ? (
-                    <div className="wizard-empty-box">
-                      <BookOpen size={22} />
-                      <p>
-                        Chưa có bài học nào. Hãy tải tài liệu buổi học và bấm <b>Sinh bài học</b>, hoặc tự tạo nút kiến thức khi AI chưa khả dụng.
-                      </p>
-                      {!chapterLocked && (
+                        onClick={handleRunLessonJob}
+                      >
+                        <Play size={12} /> Sinh bài học
+                      </button>
+                      {lessons.length > 0 && (
                         <button
                           type="button"
-                          className="btn btn-outline sm"
-                          disabled={busy}
-                          onClick={() => {
-                            setLessonFilter('all');
-                            setD2ViewMode('graph');
-                            setManualLessonCanvas(true);
-                            setD2CreateTrigger((c) => c + 1);
-                          }}
+                          className="btn btn-danger sm"
+                          disabled={busy || chapterLocked}
+                          onClick={handleDiscardChapterDraft}
                         >
-                          <Plus size={13} /> Tạo nút kiến thức thủ công (không cần AI)
+                          <Trash2 size={12} /> Hủy nháp
                         </button>
                       )}
+                      {sourceReadiness && (
+                        <span className="muted-xs" style={{ whiteSpace: 'nowrap' }}>
+                          {sourceReadiness.counts.readablePages}/{sourceReadiness.counts.totalPages} trang text
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-outline sm"
+                        onClick={() => {
+                          setD2UploadDrawerOpen(false);
+                          setChapterFiles([]);
+                        }}
+                        title="Đóng thanh tài liệu"
+                      >
+                        <X size={12} />
+                      </button>
                     </div>
-                  ) : (() => {
-                    const hasWarn = (l: ChapterLessonItem) =>
-                      Boolean(l.hasWarning || (l.assessment && l.assessment.verdict !== 'supported'));
-                    const pendingCount = lessons.filter((l) => l.decision === 'PENDING').length;
-                    const warnCount = lessons.filter(hasWarn).length;
-                    const approvedCount = lessons.filter((l) => l.decision === 'APPROVE' || l.decision === 'EDIT').length;
-                    const rejectedCount = lessons.filter((l) => l.decision === 'REJECT').length;
-                    const reviewedCount = lessons.length - pendingCount;
-                    const visibleLessons = lessons.filter((l) => {
-                      if (lessonFilter === 'pending') return l.decision === 'PENDING';
-                      if (lessonFilter === 'warn') return hasWarn(l);
-                      if (lessonFilter === 'approved') return l.decision === 'APPROVE' || l.decision === 'EDIT';
-                      if (lessonFilter === 'rejected') return l.decision === 'REJECT';
-                      return true;
-                    });
-                    const anyExpanded = visibleLessons.some((l) => expandedLessonIds[l.id]);
-                    const toggleAllVisible = () => {
-                      if (anyExpanded) {
-                        setExpandedLessonIds({});
-                      } else {
-                        const next: Record<string, boolean> = {};
-                        visibleLessons.forEach((l) => {
-                          next[l.id] = true;
-                        });
-                        setExpandedLessonIds(next);
-                      }
-                    };
+                  )}
 
-                    return (
+                  <div className="d2-stage-wrap">
+                    {!hasContentOrCanvas ? (
+                      <div className="d2-empty-stage">
+                        <BookOpen size={24} />
+                        <p>
+                          Chưa có bài học nào trong <b>{currentChapter.title}</b>. Hãy tải tài liệu chương và bấm <b>Sinh bài học</b>, hoặc tự tạo nút kiến thức khi AI chưa khả dụng.
+                        </p>
+                        <div className="wizard-upload-row" style={{ width: '100%', maxWidth: 680 }}>
+                          <label className="wizard-file-box">
+                            <FileText size={15} />
+                            <span>
+                              {chapterFiles.length > 0
+                                ? (chapterFiles.length === 1
+                                  ? chapterFiles[0].name
+                                  : `Đã chọn ${chapterFiles.length} tệp: ${chapterFiles.map((f) => f.name).join(', ')}`)
+                                : 'Chọn tệp tài liệu chương (PDF, Slide, Word)...'}
+                            </span>
+                            <input
+                              key={currentChapter.id}
+                              type="file"
+                              accept="application/pdf,.pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx"
+                              multiple
+                              hidden
+                              disabled={busy || chapterLocked}
+                              onChange={(e) => setChapterFiles(Array.from(e.target.files ?? []))}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="btn btn-outline"
+                            disabled={busy || chapterFiles.length === 0 || chapterLocked}
+                            onClick={handleUploadChapterDoc}
+                          >
+                            <Upload size={13} /> Tải lên{chapterFiles.length > 1 ? ` (${chapterFiles.length})` : ''}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={busy || chapterLocked}
+                            onClick={handleRunLessonJob}
+                          >
+                            <Play size={13} /> Sinh bài học
+                          </button>
+                        </div>
+                        {!chapterLocked && (
+                          <button
+                            type="button"
+                            className="btn btn-outline sm"
+                            disabled={busy}
+                            onClick={() => {
+                              setLessonFilter('all');
+                              setD2ViewMode('graph');
+                              setManualLessonCanvas(true);
+                              setD2CreateTrigger((c) => c + 1);
+                            }}
+                          >
+                            <Plus size={13} /> Tạo nút kiến thức thủ công (không cần AI)
+                          </button>
+                        )}
+                      </div>
+                    ) : d2ViewMode === 'graph' ? (
+                      <div className="d2-neo4j-host">
+                        <Neo4jDraftGraph
+                          mode="lessons"
+                          chapter={currentChapter}
+                          lessons={lessons}
+                          learningOutcomes={outline.learningOutcomes}
+                          busy={busy}
+                          locked={chapterLocked}
+                          onLessonDecision={handleLessonDecision}
+                          onCreateLesson={handleCreateLesson}
+                          onDeleteLesson={handleDeleteLesson}
+                          createTrigger={d2CreateTrigger}
+                        />
+                      </div>
+                    ) : (
                       <>
                         <div className="lesson-review-bar">
                           <div className="lesson-filter-pills">
@@ -2065,322 +2315,227 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                               </button>
                             )}
                           </div>
-                          <div className="lesson-review-actions">
-                            <div className="kg-view-switch" role="tablist" aria-label="Chế độ xem bài học">
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={d2ViewMode === 'graph'}
-                                className={d2ViewMode === 'graph' ? 'on' : ''}
-                                onClick={() => setD2ViewMode('graph')}
-                              >
-                                <Share2 size={12} style={{ marginRight: 5 }} /> Đồ thị Neo4j
-                              </button>
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={d2ViewMode === 'list'}
-                                className={d2ViewMode === 'list' ? 'on' : ''}
-                                onClick={() => setD2ViewMode('list')}
-                              >
-                                <List size={12} style={{ marginRight: 5 }} /> Danh sách
-                              </button>
-                            </div>
-                            {d2ViewMode === 'list' && (
-                              <button type="button" className="btn btn-outline sm" onClick={toggleAllVisible}>
-                                {anyExpanded ? 'Thu gọn' : 'Mở chi tiết'}
-                              </button>
-                            )}
-                            {currentChapter.state === 'LESSON_APPROVED' ? (
-                              <>
-                                <span className="pill-badge green">
-                                  <CheckCircle2 size={12} /> Đã duyệt buổi học
-                                </span>
-                                {(() => {
-                                  const nextPendingChapter = outline.chapters.find(
-                                    (c) => c.id !== currentChapter.id && c.state !== 'LESSON_APPROVED' && c.state !== 'PUBLISHED',
-                                  );
-                                  if (nextPendingChapter) {
-                                    return (
-                                      <button
-                                        type="button"
-                                        className="btn btn-primary sm"
-                                        onClick={() => {
-                                          setSelectedChapterId(nextPendingChapter.id);
-                                          setChapterFiles([]);
-                                        }}
-                                      >
-                                        Buổi tiếp theo <ArrowRight size={12} />
-                                      </button>
-                                    );
-                                  }
-                                  if (step2Done) {
-                                    return (
-                                      <button type="button" className="btn btn-primary sm" onClick={() => setStep(3)}>
-                                        Sang Bước 3 <ArrowRight size={12} />
-                                      </button>
-                                    );
-                                  }
-                                  return null;
-                                })()}
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                className="btn btn-primary sm"
-                                disabled={busy || chapterLocked || lessons.every((l) => l.decision === 'REJECT')}
-                                title={
-                                  chapterLocked
-                                    ? 'Buổi học đã được xuất bản và khóa chỉnh sửa.'
-                                    : 'Duyệt toàn bộ bài học hợp lệ và hoàn tất buổi học này trong 1 lần bấm'
-                                }
-                                onClick={() => void handleApproveAllAndCompleteChapter()}
-                              >
-                                <CheckCircle2 size={13} /> {busy ? 'Đang xử lý...' : 'Duyệt tất cả & Hoàn tất'}
-                              </button>
-                            )}
-                          </div>
                         </div>
 
-                        {visibleLessons.length === 0 && !(lessons.length === 0 && manualLessonCanvas && d2ViewMode === 'graph') ? (
+                        {visibleLessons.length === 0 ? (
                           <div className="wizard-empty-box" style={{ padding: '22px 16px' }}>
                             <p>Không có bài học nào trong mục lọc này.</p>
                             <button type="button" className="btn btn-outline sm" onClick={() => setLessonFilter('all')}>
                               Xem tất cả ({lessons.length})
                             </button>
                           </div>
-                        ) : d2ViewMode === 'graph' ? (
-                          <Neo4jDraftGraph
-                            mode="lessons"
-                            chapter={currentChapter}
-                            lessons={visibleLessons}
-                            learningOutcomes={outline.learningOutcomes}
-                            busy={busy}
-                            locked={chapterLocked}
-                            onLessonDecision={handleLessonDecision}
-                            onCreateLesson={handleCreateLesson}
-                            onDeleteLesson={handleDeleteLesson}
-                            createTrigger={d2CreateTrigger}
-                          />
                         ) : (
-                          <div className="wizard-items-list">
-                            {visibleLessons.map((lesson, idx) => {
-                              const isExpanded = Boolean(expandedLessonIds[lesson.id]) || editingLessonId === lesson.id;
-                              const isWarn = hasWarn(lesson);
-                              const stateClass =
-                                lesson.decision === 'APPROVE' || lesson.decision === 'EDIT'
-                                  ? 'state-approved'
-                                  : lesson.decision === 'REJECT'
-                                    ? 'state-rejected'
-                                    : isWarn
-                                      ? 'state-warn'
-                                      : 'state-pending';
-                              const warningText = lesson.assessment?.issue || lesson.aiComment || '';
-                              const firstPageLabel =
-                                formatSlidePage(lesson.sourceRef) ||
-                                formatSlidePage(lesson.evidence?.[0]?.slideId);
-                              const toggleExpand = () =>
-                                setExpandedLessonIds((prev) => ({ ...prev, [lesson.id]: !prev[lesson.id] }));
+                          <div className="d2-list-host">
+                            <div className="wizard-items-list">
+                              {visibleLessons.map((lesson, idx) => {
+                                const isExpandedCard = Boolean(expandedLessonIds[lesson.id]) || editingLessonId === lesson.id;
+                                const isWarn = hasWarn(lesson);
+                                const stateClass =
+                                  lesson.decision === 'APPROVE' || lesson.decision === 'EDIT'
+                                    ? 'state-approved'
+                                    : lesson.decision === 'REJECT'
+                                      ? 'state-rejected'
+                                      : isWarn
+                                        ? 'state-warn'
+                                        : 'state-pending';
+                                const warningText = lesson.assessment?.issue || lesson.aiComment || '';
+                                const firstPageLabel =
+                                  formatSlidePage(lesson.sourceRef) ||
+                                  formatSlidePage(lesson.evidence?.[0]?.slideId);
+                                const toggleExpand = () =>
+                                  setExpandedLessonIds((prev) => ({ ...prev, [lesson.id]: !prev[lesson.id] }));
 
-                              return (
-                                <div key={lesson.id} className={`lesson-card ${stateClass}`}>
-                                  <div className="lesson-card-head">
-                                    <div className="lesson-card-title-wrap" onClick={toggleExpand}>
-                                      <div className="lesson-title-line">
-                                        <span className="lesson-index">#{idx + 1}</span>
-                                        <b>{lesson.title}</b>
-                                      </div>
-                                      <div className="lesson-chips">
-                                        {lesson.level && (
-                                          <span className="lesson-chip">
-                                            {lesson.level === 'topic' ? 'Chủ đề' : 'Bài học'}
-                                          </span>
-                                        )}
-                                        {lesson.loCodes.slice(0, 2).map((code) => (
-                                          <span key={code} className="lesson-chip lo">{code}</span>
-                                        ))}
-                                        {lesson.loCodes.length > 2 && (
-                                          <span className="lesson-chip">+{lesson.loCodes.length - 2} LO</span>
-                                        )}
-                                        {lesson.durationMin != null && (
-                                          <span className="lesson-chip">
-                                            <Clock size={10} /> {lesson.durationMin}p
-                                          </span>
-                                        )}
-                                        {firstPageLabel && (
-                                          <span className="lesson-chip page" title={lesson.sourceRef || lesson.evidence?.[0]?.slideId}>
-                                            {firstPageLabel}
-                                          </span>
-                                        )}
-                                        {lesson.assessment && lesson.assessment.verdict !== 'supported' && (
-                                          <span className={`lesson-chip ${lesson.assessment.verdict === 'unsupported' ? 'err' : 'warn'}`}>
-                                            {VERDICT_BADGE[lesson.assessment.verdict].text}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    <div className="lesson-card-actions">
-                                      <button
-                                        type="button"
-                                        className={`lesson-act-btn approve${lesson.decision === 'APPROVE' || lesson.decision === 'EDIT' ? ' on' : ''}`}
-                                        disabled={busy || chapterLocked}
-                                        title="Duyệt bài học"
-                                        onClick={() => void handleLessonDecision(lesson.id, 'APPROVE')}
-                                      >
-                                        <Check size={13} />
-                                        <span>{lesson.decision === 'APPROVE' || lesson.decision === 'EDIT' ? 'Đã duyệt' : 'Duyệt'}</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="lesson-act-btn icon-only"
-                                        disabled={busy || chapterLocked}
-                                        title="Chỉnh sửa"
-                                        aria-label="Chỉnh sửa"
-                                        onClick={() => {
-                                          setEditingLessonId(lesson.id);
-                                          setEditTitle(lesson.title);
-                                          setEditContent(lesson.content);
-                                          setExpandedLessonIds((prev) => ({ ...prev, [lesson.id]: true }));
-                                        }}
-                                      >
-                                        <Pencil size={13} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className={`lesson-act-btn icon-only reject${lesson.decision === 'REJECT' ? ' on' : ''}`}
-                                        disabled={busy || chapterLocked}
-                                        title="Từ chối"
-                                        aria-label="Từ chối"
-                                        onClick={() => void handleLessonDecision(lesson.id, 'REJECT')}
-                                      >
-                                        <X size={13} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="lesson-act-btn icon-only"
-                                        title={isExpanded ? 'Thu gọn chi tiết' : 'Xem chi tiết & trích dẫn'}
-                                        aria-expanded={isExpanded}
-                                        onClick={toggleExpand}
-                                      >
-                                        <ChevronDown size={14} className={`rot${isExpanded ? ' open' : ''}`} />
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {editingLessonId === lesson.id ? (
-                                    <div className="wizard-edit-inline">
-                                      <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-                                      <textarea rows={3} value={editContent} onChange={(e) => setEditContent(e.target.value)} />
-                                      <div style={{ display: 'flex', gap: 8 }}>
-                                        <button
-                                          type="button"
-                                          className="btn btn-primary btn-sm"
-                                          onClick={() => void handleLessonDecision(lesson.id, 'EDIT', { title: editTitle, content: editContent })}
-                                        >
-                                          Lưu &amp; Duyệt
-                                        </button>
-                                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditingLessonId(null)}>
-                                          Hủy
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <p
-                                      className={`lesson-card-summary${isExpanded ? ' expanded' : ''}`}
-                                      onClick={isExpanded ? undefined : toggleExpand}
-                                    >
-                                      {lesson.content}
-                                    </p>
-                                  )}
-
-                                  {warningText && (
-                                    <div className={`lesson-warn-inline${isExpanded ? '' : ' compact'}`}>
-                                      <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
-                                      <span>{warningText}</span>
-                                    </div>
-                                  )}
-
-                                  {isExpanded && (
-                                    <div className="lesson-card-details">
-                                      {lesson.outcome && (
-                                        <div className="lesson-detail-row">
-                                          <b>Mục tiêu:</b>
-                                          <span>{lesson.outcome}</span>
+                                return (
+                                  <div key={lesson.id} className={`lesson-card ${stateClass}`}>
+                                    <div className="lesson-card-head">
+                                      <div className="lesson-card-title-wrap" onClick={toggleExpand}>
+                                        <div className="lesson-title-line">
+                                          <span className="lesson-index">#{idx + 1}</span>
+                                          <b>{lesson.title}</b>
                                         </div>
-                                      )}
-                                      {lesson.details && lesson.details.length > 0 && (
-                                        <div className="lesson-detail-row">
-                                          <b>Ý chính:</b>
-                                          <div className="lesson-detail-tags">
-                                            {lesson.details.map((d, i) => (
-                                              <span key={i} className="lesson-detail-tag">{d.name}</span>
-                                            ))}
-                                          </div>
-                                        </div>
-                                      )}
-                                      {(lesson.aliases?.length || lesson.confidence != null || lesson.assessment?.suggestedReuseId) && (
-                                        <div className="wizard-meta-row" style={{ marginTop: 0 }}>
-                                          {lesson.confidence != null && <span>Độ tin cậy: {Math.round(lesson.confidence * 100)}%</span>}
-                                          {lesson.aliases && lesson.aliases.length > 0 && <span>Tên khác: {lesson.aliases.join(', ')}</span>}
-                                          {lesson.assessment?.suggestedReuseId && (
-                                            <span style={{ color: 'var(--primary)' }} title={lesson.assessment.suggestedReuseId}>
-                                              Gợi ý gộp: <code>{shortReuseId(lesson.assessment.suggestedReuseId)}</code>
+                                        <div className="lesson-chips">
+                                          {lesson.level && (
+                                            <span className="lesson-chip">
+                                              {lesson.level === 'topic' ? 'Chủ đề' : 'Bài học'}
+                                            </span>
+                                          )}
+                                          {lesson.loCodes.slice(0, 2).map((code) => (
+                                            <span key={code} className="lesson-chip lo">{code}</span>
+                                          ))}
+                                          {lesson.loCodes.length > 2 && (
+                                            <span className="lesson-chip">+{lesson.loCodes.length - 2} LO</span>
+                                          )}
+                                          {lesson.durationMin != null && (
+                                            <span className="lesson-chip">
+                                              <Clock size={10} /> {lesson.durationMin}p
+                                            </span>
+                                          )}
+                                          {firstPageLabel && (
+                                            <span className="lesson-chip page" title={lesson.sourceRef || lesson.evidence?.[0]?.slideId}>
+                                              {firstPageLabel}
+                                            </span>
+                                          )}
+                                          {lesson.assessment && lesson.assessment.verdict !== 'supported' && (
+                                            <span className={`lesson-chip ${lesson.assessment.verdict === 'unsupported' ? 'err' : 'warn'}`}>
+                                              {VERDICT_BADGE[lesson.assessment.verdict].text}
                                             </span>
                                           )}
                                         </div>
-                                      )}
-                                      {lesson.evidence && lesson.evidence.length > 0 && (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                                          <b style={{ fontSize: 11.5, color: 'var(--ink)' }}>
-                                            Trích dẫn nguồn ({lesson.evidence.length}):
-                                          </b>
-                                          {lesson.evidence.map((ev, eIdx) => (
-                                            <div key={eIdx} className="wizard-evidence-item">
-                                              <b style={{ color: 'var(--primary)' }} title={ev.slideId}>
-                                                {formatSlidePage(ev.slideId)}:
-                                              </b>{' '}
-                                              <i>"{ev.quote}"</i>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
+                                      </div>
+
+                                      <div className="lesson-card-actions">
+                                        <button
+                                          type="button"
+                                          className={`lesson-act-btn approve${lesson.decision === 'APPROVE' || lesson.decision === 'EDIT' ? ' on' : ''}`}
+                                          disabled={busy || chapterLocked}
+                                          title="Duyệt bài học"
+                                          onClick={() => void handleLessonDecision(lesson.id, 'APPROVE')}
+                                        >
+                                          <Check size={13} />
+                                          <span>{lesson.decision === 'APPROVE' || lesson.decision === 'EDIT' ? 'Đã duyệt' : 'Duyệt'}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="lesson-act-btn icon-only"
+                                          disabled={busy || chapterLocked}
+                                          title="Chỉnh sửa"
+                                          aria-label="Chỉnh sửa"
+                                          onClick={() => {
+                                            setEditingLessonId(lesson.id);
+                                            setEditTitle(lesson.title);
+                                            setEditContent(lesson.content);
+                                            setExpandedLessonIds((prev) => ({ ...prev, [lesson.id]: true }));
+                                          }}
+                                        >
+                                          <Pencil size={13} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className={`lesson-act-btn icon-only reject${lesson.decision === 'REJECT' ? ' on' : ''}`}
+                                          disabled={busy || chapterLocked}
+                                          title="Từ chối"
+                                          aria-label="Từ chối"
+                                          onClick={() => void handleLessonDecision(lesson.id, 'REJECT')}
+                                        >
+                                          <X size={13} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="lesson-act-btn icon-only"
+                                          title={isExpandedCard ? 'Thu gọn chi tiết' : 'Xem chi tiết & trích dẫn'}
+                                          aria-expanded={isExpandedCard}
+                                          onClick={toggleExpand}
+                                        >
+                                          <ChevronDown size={14} className={`rot${isExpandedCard ? ' open' : ''}`} />
+                                        </button>
+                                      </div>
                                     </div>
-                                  )}
-                                </div>
-                              );
-                            })}
+
+                                    {editingLessonId === lesson.id ? (
+                                      <div className="wizard-edit-inline">
+                                        <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                                        <textarea rows={3} value={editContent} onChange={(e) => setEditContent(e.target.value)} />
+                                        <div style={{ display: 'flex', gap: 8 }}>
+                                          <button
+                                            type="button"
+                                            className="btn btn-primary btn-sm"
+                                            onClick={() => void handleLessonDecision(lesson.id, 'EDIT', { title: editTitle, content: editContent })}
+                                          >
+                                            Lưu &amp; Duyệt
+                                          </button>
+                                          <button type="button" className="btn btn-outline btn-sm" onClick={() => setEditingLessonId(null)}>
+                                            Hủy
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <p
+                                        className={`lesson-card-summary${isExpandedCard ? ' expanded' : ''}`}
+                                        onClick={isExpandedCard ? undefined : toggleExpand}
+                                      >
+                                        {lesson.content}
+                                      </p>
+                                    )}
+
+                                    {warningText && (
+                                      <div className={`lesson-warn-inline${isExpandedCard ? '' : ' compact'}`}>
+                                        <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
+                                        <span>{warningText}</span>
+                                      </div>
+                                    )}
+
+                                    {isExpandedCard && (
+                                      <div className="lesson-card-details">
+                                        {lesson.outcome && (
+                                          <div className="lesson-detail-row">
+                                            <b>Mục tiêu:</b>
+                                            <span>{lesson.outcome}</span>
+                                          </div>
+                                        )}
+                                        {lesson.details && lesson.details.length > 0 && (
+                                          <div className="lesson-detail-row">
+                                            <b>Ý chính:</b>
+                                            <div className="lesson-detail-tags">
+                                              {lesson.details.map((d, i) => (
+                                                <span key={i} className="lesson-detail-tag">{d.name}</span>
+                                              ))}
+                                            </div>
+                                          </div>
+                                        )}
+                                        {(lesson.aliases?.length || lesson.confidence != null || lesson.assessment?.suggestedReuseId) && (
+                                          <div className="wizard-meta-row" style={{ marginTop: 0 }}>
+                                            {lesson.confidence != null && <span>Độ tin cậy: {Math.round(lesson.confidence * 100)}%</span>}
+                                            {lesson.aliases && lesson.aliases.length > 0 && <span>Tên khác: {lesson.aliases.join(', ')}</span>}
+                                            {lesson.assessment?.suggestedReuseId && (
+                                              <span style={{ color: 'var(--primary)' }} title={lesson.assessment.suggestedReuseId}>
+                                                Gợi ý gộp: <code>{shortReuseId(lesson.assessment.suggestedReuseId)}</code>
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                        {lesson.evidence && lesson.evidence.length > 0 && (
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                                            <b style={{ fontSize: 11.5, color: 'var(--ink)' }}>
+                                              Trích dẫn nguồn ({lesson.evidence.length}):
+                                            </b>
+                                            {lesson.evidence.map((ev, eIdx) => (
+                                              <div key={eIdx} className="wizard-evidence-item">
+                                                <b style={{ color: 'var(--primary)' }} title={ev.slideId}>
+                                                  {formatSlidePage(ev.slideId)}:
+                                                </b>{' '}
+                                                <i>"{ev.quote}"</i>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {lessonsCursor && (
+                              <button
+                                type="button"
+                                className="btn btn-outline sm"
+                                style={{ alignSelf: 'center', marginTop: 10 }}
+                                onClick={() => void loadChapterLessons(currentChapter.id, true, lessonsCursor)}
+                              >
+                                Tải thêm bài học
+                              </button>
+                            )}
                           </div>
                         )}
-
-                        {lessonsCursor && (
-                          <button
-                            type="button"
-                            className="btn btn-outline sm"
-                            style={{ alignSelf: 'center', marginTop: 6 }}
-                            onClick={() => void loadChapterLessons(currentChapter.id, true, lessonsCursor)}
-                          >
-                            Tải thêm bài học
-                          </button>
-                        )}
                       </>
-                    );
-                  })()}
+                    )}
+                  </div>
                 </>
               )}
             </div>
           </div>
-
-          <div className="wizard-footer-actions" style={{ justifyContent: 'space-between', marginTop: 14 }}>
-            <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setStep(1)}>
-              <ArrowLeft size={13} /> Quay lại Bước 1
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => setStep(3)} disabled={!step2Done}>
-              Sang Bước 3: Sinh quan hệ trên toàn bộ đồ thị <ArrowRight size={13} />
-            </button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* STEP 3: D3 INCREMENTAL CHAPTER-BY-CHAPTER RELATIONS & BẢN TẠM */}
       {step === 3 && (() => {

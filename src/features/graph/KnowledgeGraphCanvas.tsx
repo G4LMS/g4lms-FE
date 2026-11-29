@@ -91,7 +91,6 @@ export interface KnowledgeGraphCanvasProps {
   ) => Promise<void>;
   initialExpandedIds?: string[];
   defaultShowAll?: boolean;
-  onFocusInChain?: (nodeId: string) => void;
 }
 
 function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
@@ -199,7 +198,6 @@ export function KnowledgeGraphCanvas({
   onQuickUpdateNode,
   initialExpandedIds,
   defaultShowAll = false,
-  onFocusInChain,
 }: KnowledgeGraphCanvasProps) {
   const isTeacher = role === 'teacher';
   const showEditControls = isTeacher && editMode;
@@ -1564,7 +1562,7 @@ export function KnowledgeGraphCanvas({
                 }}
               >
                 <b>Chú giải nhanh</b>
-                <div>• Nút có chấm cam: AI đề xuất chờ duyệt</div>
+                <div>{isTeacher ? '• Nút có chấm cam: AI đề xuất chờ duyệt' : '• Chấm xanh / cam: Đã học / Chưa học'}</div>
                 <div>• Nút +N: bấm để mở thêm nhánh con</div>
                 <div>• Mũi tên đậm: Tiên quyết / Thành phần</div>
                 <div>• Mũi tên đứt: Liên quan (không thứ tự)</div>
@@ -1984,14 +1982,9 @@ export function KnowledgeGraphCanvas({
                       </span>
                     );
                   })()}
-                  {!isTeacher && onStartLearning && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && (
+                  {!isTeacher && onStartLearning && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && selectedNode.type !== 'LO' && (
                     <button type="button" className="btn btn-primary sm" onClick={() => onStartLearning(selectedNode.id)}>
                       Học bài này
-                    </button>
-                  )}
-                  {!isTeacher && onFocusInChain && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && (
-                    <button type="button" className="btn btn-outline sm" onClick={() => onFocusInChain(selectedNode.id)}>
-                      Xem chuỗi bài học
                     </button>
                   )}
                 </div>
@@ -2444,7 +2437,7 @@ export function KnowledgeGraphCanvas({
                   if (before.length === 0 && after.length === 0) return null;
                   return (
                     <div style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--line)', background: '#f8fafc' }}>
-                      <div className="muted-s" style={{ fontWeight: 700, marginBottom: 6 }}>Chuỗi bài học liên quan</div>
+                      <div className="muted-s" style={{ fontWeight: 700, marginBottom: 6 }}>Quan hệ tiên quyết</div>
                       {before.length > 0 && (
                         <div style={{ marginBottom: after.length > 0 ? 6 : 0 }}>
                           <div className="muted-xs" style={{ marginBottom: 4 }}>Nên học trước:</div>

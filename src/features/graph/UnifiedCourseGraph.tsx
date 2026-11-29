@@ -369,7 +369,7 @@ export function UnifiedCourseGraph({ role }: Props) {
               <Activity size={12} /> {isVi ? 'Tính hoàn thiện' : 'Completeness'}
             </button>
           )}
-          {canEdit && ready && (view === 'structure' || showAuthoringEditor) && !healthOpen && knowledgeGraph?.nodes.some((n) => n.type !== 'Course') && (
+          {ready && (view === 'structure' || showAuthoringEditor) && !healthOpen && knowledgeGraph?.nodes.some((n) => n.type !== 'Course') && (
             <button
               type="button"
               className={`round-btn right${rightOpen ? '' : ' off'}`}
@@ -538,6 +538,7 @@ export function UnifiedCourseGraph({ role }: Props) {
                 onOpenLearn={(nodeId) => nav(`/courses/${courseId}/learn/${encodeURIComponent(nodeId)}`)}
                 onFocusInGraph={(nodeId) => {
                   setView('structure');
+                  setRightOpen(true);
                   if (nodeId) setFocusRequest({ id: nodeId, nonce: Date.now() });
                 }}
               />
