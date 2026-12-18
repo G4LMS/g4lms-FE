@@ -410,7 +410,13 @@ export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'stu
             {gradeError && <p className="form-error" role="alert">{gradeError}</p>}
             {gradeMessage && <p className="admin-success" role="status">{gradeMessage}</p>}
             {gradebookLoading && <p className="muted">{isVi ? 'Đang tải bảng điểm...' : 'Loading gradebook...'}</p>}
-            <div className="teacher-students-table-wrap">
+            {!gradebookLoading && !rosterLoading && !gradebookError && gradebook.length === 0 ? (
+              <p className="course-empty-section">
+                {roster.length === 0
+                  ? (isVi ? 'Lớp học này chưa có sinh viên trong danh sách.' : 'There are no students enrolled in this class yet.')
+                  : (isVi ? 'Chưa có dữ liệu điểm cho lớp học này.' : 'No grade data is available for this class yet.')}
+              </p>
+            ) : <div className="teacher-students-table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -544,7 +550,7 @@ export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'stu
                   })}
                 </tbody>
               </table>
-            </div>
+            </div>}
               </>
             )}
           </section>

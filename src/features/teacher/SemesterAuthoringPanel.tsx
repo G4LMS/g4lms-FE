@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
+import { useDialog } from '../common/DialogProvider';
 import type { CourseOutlineData, GraphCitation, WorkflowJobResponse } from '../../types';
 import type {
   ChapterDisposition, CrossCourseDecisions, CrossCourseEdge, CycleRepairProposal, SyllabusRevision,
@@ -35,6 +36,7 @@ function readEdges(payload: CrossCourseEdge[] | { items: CrossCourseEdge[] }): C
 }
 
 export function SemesterAuthoringPanel({ mode, courseId, chapterId, revision, onUpdated }: Props) {
+  const dialog = useDialog();
   const storageKey = `g4lms.authoring.job.${mode}.${courseId}.${chapterId ?? ''}`;
   const [jobId, setJobId] = useState(() => sessionStorage.getItem(storageKey) ?? '');
   const [job, setJob] = useState<WorkflowJobResponse>();
@@ -45,6 +47,7 @@ export function SemesterAuthoringPanel({ mode, courseId, chapterId, revision, on
   const [refresh, setRefresh] = useState(0);
   const [targetCourse, setTargetCourse] = useState('');
   const [targetRelease, setTargetRelease] = useState('');
+  const [pairLimit, setPairLimit] = useState(32);
   const [publication, setPublication] = useState('');
   const [edges, setEdges] = useState<CrossCourseEdge[]>();
   const [publishedEdges, setPublishedEdges] = useState<CrossCourseEdge[]>();
@@ -145,13 +148,19 @@ export function SemesterAuthoringPanel({ mode, courseId, chapterId, revision, on
   }
 
   async function startJob() {
+    if (mode === 'cross' && (!Number.isInteger(pairLimit) || pairLimit < 1 || pairLimit > 80)) {
+      throw new Error('Giới hạn cặp đối chiếu (pairLimit) phải là số nguyên từ 1 đến 80.');
+    }
     const expectedRevision = mode === 'syllabus' ? (syllabus?.revision ?? revision) : revision;
-    const signature = JSON.stringify([mode, courseId, chapterId, expectedRevision, targetCourse, targetRelease]);
+    const signature = JSON.stringify([mode, courseId, chapterId, expectedRevision, targetCourse, targetRelease, pairLimit]);
     if (jobRequest.current?.signature !== signature) jobRequest.current = { signature, key: crypto.randomUUID() };
     const key = jobRequest.current.key;
     const result = mode === 'cross'
       ? await api.generateCrossCourseComparison(courseId, {
-          expectedRevision, targetCourseId: targetCourse.trim(), targetReleaseId: targetRelease.trim(),
+          expectedRevision,
+          targetCourseId: targetCourse.trim(),
+          targetReleaseId: targetRelease.trim(),
+          pairLimit,
         }, key)
       : mode === 'cycle' && chapterId
         ? await api.generateMergeCycleRepair(courseId, chapterId, expectedRevision, key)
@@ -166,7 +175,7 @@ export function SemesterAuthoringPanel({ mode, courseId, chapterId, revision, on
     if (!outline || !mapping || !syllabus?.sourceSha256) return;
     const validation = validateChapterDispositions(syllabus.previous_chapters ?? [], outline.chapters, chapterChanges);
     if (validation) throw new Error(validation);
-    if (!window.confirm('Xác nhận áp dụng đề cương, ánh xạ chuẩn đầu ra và phương án chương vào bản nháp?')) return;
+    if (!(await dialog.confirm('Xác nhận áp dụng đề cương, ánh xạ chuẩn đầu ra và phương án chương vào bản nháp?'))) return;
     const saved = await api.approveSyllabusRevision(courseId, {
       expectedRevision: syllabus.revision ?? revision,
       sourceSha256: syllabus.sourceSha256, loMapping: mapping, outline, chapterChanges,
@@ -197,6 +206,8 @@ export function SemesterAuthoringPanel({ mode, courseId, chapterId, revision, on
         <div className="wizard-meta-row">
           <label>Mã học phần đối chiếu <input value={targetCourse} onChange={(event) => setTargetCourse(event.target.value)} /></label>
           <label>Mã bản phát hành đối chiếu <input value={targetRelease} onChange={(event) => setTargetRelease(event.target.value)} /></label>
+          <label>Số cặp tối đa (1–80) <input type="number" min={1} max={80} value={pairLimit}
+            onChange={(event) => setPairLimit(Number(event.target.value) || 32)} style={{ width: 88 }} /></label>
           <button type="button" className="btn btn-outline sm" disabled={disabled || !targetCourse.trim() || !targetRelease.trim()}
             onClick={() => void run(startJob)}>Sinh đề xuất liên môn</button>
         </div>
@@ -252,8 +263,9 @@ export function SemesterAuthoringPanel({ mode, courseId, chapterId, revision, on
             <strong>{edge.sourceName} → {edge.targetName}</strong><Citations evidence={edge.evidence ?? []} />
           </article>)}
           <button type="button" className="btn btn-primary sm" disabled={disabled || !proposal.edges?.length} onClick={() => {
-            if (!chapterId || !window.confirm('Xác nhận phương án xử lý chu trình đang hiển thị?')) return;
+            if (!chapterId) return;
             void run(async () => {
+              if (!(await dialog.confirm('Xác nhận phương án xử lý chu trình đang hiển thị?'))) return;
               await api.approveMergeCycleRepair(courseId, chapterId, revision, proposal.fingerprint);
               setRefresh((value) => value + 1);
               await onUpdated();
@@ -276,7 +288,7 @@ export function SemesterAuthoringPanel({ mode, courseId, chapterId, revision, on
             onClick={() => void run(startJob)}>Đọc đề cương và đề xuất ánh xạ</button>
         </div>
         {outline && mapping && (
-          <fieldset disabled={disabled} className="wizard-edit-inline">
+          <fieldset disabled={disabled} className="wizard-edit-inline split-pane">
             <legend>Ánh xạ chuẩn đầu ra (LO)</legend>
             {Object.entries(mapping).map(([oldCode, value]) => (
               <label key={oldCode}>{oldCode}{' '}

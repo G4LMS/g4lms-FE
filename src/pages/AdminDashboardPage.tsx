@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, USE_MOCK_API } from '../api/client';
+import { useDialog } from '../features/common/DialogProvider';
 import { AppHeader } from '../features/layout/AppHeader';
 import ProfileSettings from '../features/profile/ProfileSettings';
-import { mockFacultyOptions } from '../../mockdata/accounts';
 import { mockUiExamples } from '../../mockdata/uiExamples';
+import { getAcademicCatalog, getFacultyNames } from '../../mockdata/academicService';
+import { useAuth } from '../features/auth/AuthContext';
 import type {
   AdminAnnouncementRecord,
   AdminCourseRecord,
@@ -17,6 +19,8 @@ type ManagedRole = Exclude<Role, 'admin'> | 'admin';
 type AdminSectionTab = 'overview' | 'courses' | 'announcements' | 'profile';
 
 export default function AdminDashboardPage() {
+  const dialog = useDialog();
+  const { user: currentUser } = useAuth();
   const [params, setParams] = useSearchParams();
   const requestedTab = params.get('tab');
   const activeTab: AdminSectionTab = requestedTab === 'courses' || requestedTab === 'announcements' || requestedTab === 'profile'
@@ -42,7 +46,8 @@ export default function AdminDashboardPage() {
   const [courseCode, setCourseCode] = useState('');
   const [courseTitle, setCourseTitle] = useState('');
   const [courseDesc, setCourseDesc] = useState('');
-  const [courseFaculty, setCourseFaculty] = useState<string>(mockFacultyOptions[0]);
+  const facultyOptions = getFacultyNames();
+  const [courseFaculty, setCourseFaculty] = useState<string>(facultyOptions[0] ?? '');
   const [courseSemester, setCourseSemester] = useState('HK1');
   const [courseYear, setCourseYear] = useState(new Date().getFullYear());
   const [courseTheme, setCourseTheme] = useState<CourseTheme>('blue');
@@ -116,7 +121,7 @@ export default function AdminDashboardPage() {
     setCourseCode('');
     setCourseTitle('');
     setCourseDesc('');
-    setCourseFaculty(mockFacultyOptions[0]);
+    setCourseFaculty(facultyOptions[0] ?? '');
     setCourseSemester('HK1');
     setCourseYear(new Date().getFullYear());
     setCourseTheme('blue');
@@ -183,7 +188,7 @@ export default function AdminDashboardPage() {
   };
 
   const deleteCourse = async (course: AdminCourseRecord) => {
-    if (!window.confirm(`Xóa khóa học ${course.code} - ${course.title}?`)) return;
+    if (!(await dialog.confirm(`Xóa khóa học ${course.code} - ${course.title}?`))) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -254,7 +259,7 @@ export default function AdminDashboardPage() {
   };
 
   const deleteAnnouncement = async (item: AdminAnnouncementRecord) => {
-    if (!window.confirm(`Xóa thông báo "${item.title}"?`)) return;
+    if (!(await dialog.confirm(`Xóa thông báo "${item.title}"?`))) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -345,6 +350,7 @@ export default function AdminDashboardPage() {
                   <select value={role} onChange={(event) => setRole(event.target.value as ManagedRole)}>
                     <option value="student">Sinh viên</option>
                     <option value="teacher">Giảng viên</option>
+                    <option value="faculty">Cán bộ Khoa</option>
                     <option value="admin">Quản trị viên</option>
                   </select>
                 </label>
@@ -366,6 +372,24 @@ export default function AdminDashboardPage() {
               <Link to="/admin/enrollments" className="admin-shortcut">
                 <strong>Quản lý Ghi danh</strong>
                 <span>Gán sinh viên vào lớp học phần và theo dõi tiến độ ghi danh.</span>
+              </Link>
+              <Link to="/admin/faculties" className="admin-shortcut">
+                <strong>Danh mục Khoa</strong>
+                <span>Tạo, cập nhật danh sách Khoa làm phạm vi phân quyền cho Cán bộ Khoa.</span>
+              </Link>
+              <Link to="/admin/master-graph" className="admin-shortcut">
+                <strong>Đồ thị chương trình (Master Graph)</strong>
+                <span>Tra cứu chỉ đọc Ngành → CTĐT → Bộ môn → Học phần &amp; quan hệ liên môn.</span>
+              </Link>
+              <Link to="/admin/program-reviews" className="admin-shortcut">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <strong>Hàng đợi bản nháp chờ duyệt</strong>
+                  {USE_MOCK_API && currentUser && (() => {
+                    const pendingCount = getAcademicCatalog(currentUser).versions.filter((v) => v.status === 'submitted').length;
+                    return pendingCount > 0 ? <span className="pill-badge amber">{pendingCount} chờ duyệt</span> : null;
+                  })()}
+                </div>
+                <span>Xem xét, so sánh khác biệt, trả lại hoặc phát hành phiên bản CTĐT do Khoa chuyển.</span>
               </Link>
               <button
                 type="button"

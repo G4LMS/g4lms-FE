@@ -1,4 +1,4 @@
-﻿import { canOpenStep, stepState } from './studentLearningPath';
+import { canOpenStep, stepState } from './studentLearningPath';
 import * as d3 from 'd3';
 import { mockUiExamples } from '../../../mockdata/uiExamples';
 import {
@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDialog } from '../common/DialogProvider';
 import type { KnowledgeEdgeType, KnowledgeGraphData, KnowledgeNodeType } from '../../types';
 import {
   buildGraphModel,
@@ -94,6 +95,7 @@ export interface KnowledgeGraphCanvasProps {
   initialExpandedIds?: string[];
   defaultShowAll?: boolean;
   onFocusInChain?: (nodeId: string) => void;
+  highlightCycleNodeIds?: string[];
 }
 
 function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
@@ -202,7 +204,9 @@ export function KnowledgeGraphCanvas({
   initialExpandedIds,
   defaultShowAll = false,
   onFocusInChain,
+  highlightCycleNodeIds,
 }: KnowledgeGraphCanvasProps) {
+  const dialog = useDialog();
   const isTeacher = role === 'teacher';
   const isStudent = role === 'student';
   const showEditControls = isTeacher && editMode;
@@ -1088,10 +1092,12 @@ export function KnowledgeGraphCanvas({
     }
 
     const selEdgeObj = selectedEdgeId ? visible.edges.find((e) => e.id === selectedEdgeId) : null;
+    const cycleSet = new Set(highlightCycleNodeIds ?? []);
 
     nodeG
       .selectAll<SVGGElement, SimNode>('g.kg-node')
       .classed('kg-dim', (d) => Boolean(ns && !ns.has(d.id)))
+      .classed('kg-cycle', (d) => cycleSet.has(d.id))
       .classed(
         'kg-sel',
         (d) =>
@@ -1102,8 +1108,9 @@ export function KnowledgeGraphCanvas({
     edgeG
       .selectAll<SVGGElement, SimLink>('g.kg-edge')
       .classed('kg-dim', (d) => Boolean(es && !es.has(d.id)))
+      .classed('kg-edge-cycle', (d) => cycleSet.has(d.data.sourceId) && cycleSet.has(d.data.targetId))
       .classed('kg-edge-sel', (d) => d.id === selectedEdgeId);
-  }, [selectedNodeId, selectedEdgeId, matchIds, focusReview, visible, isTeacher, teacherFilter, model.edges]);
+  }, [selectedNodeId, selectedEdgeId, matchIds, focusReview, visible, isTeacher, teacherFilter, model.edges, highlightCycleNodeIds]);
 
   // Smoothly focus camera when a hidden node was just auto-expanded via search / inspector
   useEffect(() => {
@@ -1454,9 +1461,9 @@ export function KnowledgeGraphCanvas({
 
   const triggerMergeNodes = async () => {
     if (!showEditControls || !onMergeNodes) return;
-    const keepId = window.prompt('ID nút giữ lại:', selectedNodeId ?? '');
+    const keepId = await dialog.prompt('ID nút giữ lại:', selectedNodeId ?? '');
     if (!keepId?.trim()) return;
-    const mergeId = window.prompt(`ID nút cần gộp vào "${keepId.trim()}":`);
+    const mergeId = await dialog.prompt(`ID nút cần gộp vào "${keepId.trim()}":`);
     if (!mergeId?.trim() || mergeId.trim() === keepId.trim()) return;
     await onMergeNodes({ keepId: keepId.trim(), mergeId: mergeId.trim() });
     setSelectedNodeId(keepId.trim());
@@ -1465,7 +1472,7 @@ export function KnowledgeGraphCanvas({
   const triggerDeleteSelected = async () => {
     if (!showEditControls) return;
     if (selectedEdge && onDeleteEdge) {
-      if (!window.confirm(`Xóa quan hệ ${selectedEdge.type} giữa ${selectedEdge.sourceId} → ${selectedEdge.targetId}?`)) {
+      if (!(await dialog.confirm(`Xóa quan hệ ${selectedEdge.type} giữa ${selectedEdge.sourceId} → ${selectedEdge.targetId}?`))) {
         return;
       }
       await onDeleteEdge({
@@ -1478,10 +1485,10 @@ export function KnowledgeGraphCanvas({
     }
     if (selectedNode && onDeleteNode) {
       if (selectedNode.type === 'Course') {
-        window.alert('Không thể xóa nút gốc của môn học.');
+        await dialog.alert('Không thể xóa nút gốc của môn học.');
         return;
       }
-      if (!window.confirm(`Xóa nút "${selectedNode.name}" và các quan hệ liên quan?`)) return;
+      if (!(await dialog.confirm(`Xóa nút "${selectedNode.name}" và các quan hệ liên quan?`))) return;
       await onDeleteNode(selectedNode.id);
       setSelectedNodeId(null);
     }

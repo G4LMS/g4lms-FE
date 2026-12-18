@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useDialog } from '../features/common/DialogProvider';
 import { AppHeader } from '../features/layout/AppHeader';
 import type { AdminCourseOption, AdminEnrollment, AdminStudentOption } from '../types';
 
 export default function AdminEnrollmentsPage() {
+  const dialog = useDialog();
   const [students, setStudents] = useState<AdminStudentOption[]>([]);
   const [courses, setCourses] = useState<AdminCourseOption[]>([]);
   const [enrollments, setEnrollments] = useState<AdminEnrollment[]>([]);
@@ -51,7 +53,7 @@ export default function AdminEnrollmentsPage() {
   };
 
   const removeEnrollment = async (enrollment: AdminEnrollment) => {
-    if (!window.confirm('Hủy ghi danh này?')) return;
+    if (!(await dialog.confirm('Hủy ghi danh này?'))) return;
     setBusy(true);
     setError('');
     setMessage('');

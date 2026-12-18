@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock3 } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { useDialog } from '../features/common/DialogProvider';
 import { useAsync } from '../features/common/useAsync';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useLanguage } from '../features/i18n/LanguageContext';
@@ -20,6 +21,7 @@ export default function StudentQuizPage() {
 }
 
 function QuizSession() {
+  const dialog = useDialog();
   const { courseId = '', quizId = '' } = useParams();
   const [searchParams] = useSearchParams();
   const nodeId = searchParams.get('nodeId') ?? undefined;
@@ -51,7 +53,7 @@ function QuizSession() {
 
   const submit = useCallback(async (automatic = false) => {
     if (!attempt || inFlight.current || result || !questions.length) return;
-    if (!automatic && unanswered && !window.confirm(`Còn ${unanswered} câu chưa trả lời. Nộp bài?`)) return;
+    if (!automatic && unanswered && !(await dialog.confirm(`Còn ${unanswered} câu chưa trả lời. Nộp bài?`))) return;
     inFlight.current = true;
     setBusy(true);
     setActionError('');

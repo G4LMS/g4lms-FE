@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDialog } from '../common/DialogProvider';
 import type {
   AssessmentVerdict,
   ChapterLessonItem,
@@ -558,6 +559,7 @@ function cypherForEdge(e: DraftEdge, src?: DraftNode, tgt?: DraftNode): string {
 }
 
 export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
+  const dialog = useDialog();
   const contextKey = props.mode === 'lessons' ? `lessons:${props.chapter.id}` : 'relations';
 
   const [graphLayer, setGraphLayer] = useState<GraphLayer>('entity');
@@ -2739,7 +2741,7 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
                 disabled={props.busy || props.locked}
                 title="Xóa / loại bỏ nút khỏi buổi học"
                 onClick={async () => {
-                  if (!window.confirm(`Xác nhận xóa hoặc loại bỏ nút "${lesson.title}"?`)) return;
+                  if (!(await dialog.confirm(`Xác nhận xóa hoặc loại bỏ nút "${lesson.title}"?`))) return;
                   await props.onDeleteLesson?.(lesson.id);
                   setSelectedNodeId(null);
                 }}
@@ -3225,7 +3227,7 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
                 disabled={props.busy || props.locked || relActiveWeekLocked}
                 title="Xóa hẳn quan hệ này"
                 onClick={async () => {
-                  if (!window.confirm(`Xóa quan hệ ${rel.sourceName} → ${rel.targetName}?`)) return;
+                  if (!(await dialog.confirm(`Xóa quan hệ ${rel.sourceName} → ${rel.targetName}?`))) return;
                   await props.onDeleteRelation?.(rel.id);
                   setSelectedEdgeId(null);
                 }}

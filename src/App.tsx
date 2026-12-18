@@ -11,6 +11,7 @@ import DashboardPage from './pages/Dashboard';
 import StudentCourseDetailPage from './pages/StudentCourseDetailPage';
 import StudentProfilePage from './pages/StudentProfilePage';
 import TeacherProfilePage from './pages/TeacherProfilePage';
+import TeacherGradesOverviewPage from './pages/TeacherGradesOverviewPage';
 import TeacherCourseDetailPage from './pages/TeacherCourseDetailPage';
 import CourseAssignmentsPage from './pages/CourseAssignmentsPage';
 import StudentQuizPage from './pages/StudentQuizPage';
@@ -30,8 +31,9 @@ import TeacherClassAnalysisPage from './pages/TeacherClassAnalysisPage';
 import MessagesPage from './pages/MessagesPage';
 import { FacultyAccountPage } from './pages/FacultyWorkspacePage';
 import { AcademicNotFound, AcademicWorkspace } from './features/academic/Workspace';
-import { FacultyOverview, MajorsPage, ProgramDetailsPage, ProgramsPage, SubjectDetailsPage, SubjectsPage } from './features/academic/CatalogPages';
+import { FacultyOverview, GradeSchemesPage, MajorsPage, ProgramDetailsPage, ProgramsPage, SubjectDetailsPage, SubjectsPage } from './features/academic/CatalogPages';
 import { MasterGraphPage, ProgramDraftsPage, ProgramVersionPage } from './features/academic/MasterGraphPages';
+import { ProgramGraphWizardPage } from './features/academic/ProgramGraphWizardPage';
 import { AdminAcademicPage } from './features/academic/AdminAcademicPages';
 import { CourseAccess } from './features/auth/CourseAccess';
 import { defaultProtectedRoute, roleHome } from './features/auth/roleRoutes';
@@ -75,8 +77,10 @@ const facultyRoutes = () => <>
   <Route path="programs/:programId" element={<ProgramDetailsPage />} />
   <Route path="subjects" element={<SubjectsPage />} />
   <Route path="subjects/:subjectId" element={<SubjectDetailsPage />} />
+  <Route path="grade-schemes" element={<GradeSchemesPage />} />
   <Route path="master-graph" element={<MasterGraphPage />} />
   <Route path="drafts" element={<ProgramDraftsPage />} />
+  <Route path="wizard/:versionId" element={<ProgramGraphWizardPage />} />
   <Route path="master-graph/versions/:versionId" element={<ProgramVersionPage />} />
   <Route path="*" element={<AcademicNotFound />} />
 </>;
@@ -84,7 +88,9 @@ const facultyRoutes = () => <>
 const adminAcademicRoutes = () => <>
   <Route path="master-graph" element={<MasterGraphPage />} />
   <Route path="master-graph/drafts" element={<ProgramDraftsPage />} />
+  <Route path="program-reviews" element={<ProgramDraftsPage />} />
   <Route path="master-graph/versions/:versionId" element={<ProgramVersionPage />} />
+  <Route path="faculties" element={<AdminAcademicPage key="faculties" section="faculties" />} />
   <Route path="permissions" element={<AdminAcademicPage key="permissions" section="permissions" />} />
   <Route path="student-records" element={<AdminAcademicPage key="student-records" section="student-records" />} />
   <Route path="terms" element={<AdminAcademicPage key="terms" section="terms" />} />
@@ -121,6 +127,7 @@ export default function App() {
       </Route>
 
       <Route path="/profile/teacher" element={<Guard roles={['teacher']}><TeacherProfilePage /></Guard>} />
+      <Route path="/teacher/grades" element={<Guard roles={['teacher']}><TeacherGradesOverviewPage /></Guard>} />
       <Route path="/teacher/courses" element={<Guard roles={['teacher']}><TeacherCoursesPage /></Guard>} />
       <Route path="/teacher/courses/:courseId" element={<Guard roles={['teacher']}><CourseAccess role="teacher" /></Guard>}>
         <Route index element={<Navigate to="content" replace />} />

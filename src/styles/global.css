@@ -1,27 +1,5 @@
-:root {
-  --primary: #047ea6;
-  --primary-dark: #036283;
-  --primary-soft: #e6f4f9;
-  --primary-border: #b8dfec;
-  --ink: #0f2d3e;
-  --text: #1e293b;
-  --muted: #64748b;
-  --line: #e2e8f0;
-  --bg: #f4f7fa;
-  --surface: #ffffff;
-  --surface-subtle: #f8fafc;
-  --purple: #7c3aed;
-  --purple-soft: #f1e9ff;
-  --red: #dc2626;
-  --orange: #d97706;
-  --green: #16a34a;
-  --radius: 10px;
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, .05);
-  --shadow-sm: 0 2px 8px rgba(15, 23, 42, .06);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, .09);
-  --shadow-lg: 0 18px 46px rgba(15, 23, 42, .16);
-  --ring: 0 0 0 3px rgba(4, 126, 166, .18);
-}
+@import './tokens.css';
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 html { overflow-y: scroll; scrollbar-gutter: stable; }
@@ -6140,5 +6118,368 @@ h1, h2, h3, h4, p { margin: 0; }
 @media (max-width: 560px) {
   .student-grades-kpi-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- UI/UX Polish & Tier-1/Ch.5 Additions ---------- */
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.attendance-summary strong,
+.admin-table td,
+.pill-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-badge.amber {
+  background: var(--orange-soft);
+  color: var(--orange);
+  border: 1px solid var(--orange-border);
+}
+
+.pill-badge.red {
+  background: var(--red-soft);
+  color: var(--red);
+  border: 1px solid var(--red-border);
+}
+
+.pill-badge.green {
+  background: var(--green-soft);
+  color: var(--green);
+  border: 1px solid var(--green-border);
+}
+
+.diff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.diff-added {
+  background: var(--green-soft);
+  color: var(--green);
+  border: 1px solid var(--green-border);
+}
+
+.diff-changed {
+  background: var(--orange-soft);
+  color: var(--orange);
+  border: 1px solid var(--orange-border);
+}
+
+.diff-removed {
+  background: var(--red-soft);
+  color: var(--red);
+  border: 1px solid var(--red-border);
+}
+
+.split-pane {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+/* D3 Graph Canvas: giữ nguyên nền/style đồ thị D3 gốc, chỉ thêm highlight chu trình */
+.kg-node.kg-cycle circle {
+  stroke: #b91c1c !important;
+  stroke-width: 3.5px !important;
+  filter: drop-shadow(0 0 6px rgba(185, 28, 28, 0.35));
+}
+
+.kg-edge.kg-edge-cycle path,
+.kg-edge.kg-edge-cycle line {
+  stroke: #b91c1c !important;
+  stroke-width: 3px !important;
+}
+
+/* ---------- Review Area Components (D2/D3/D4, K1-K4, Admin) ---------- */
+.academic-filters input:not([type="checkbox"]),
+.academic-filters select,
+.wizard-meta-row input:not([type="checkbox"]),
+.wizard-meta-row select {
+  min-height: 36px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  background: var(--surface);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.academic-filters input:not([type="checkbox"]):hover,
+.academic-filters select:hover,
+.wizard-meta-row input:not([type="checkbox"]):hover,
+.wizard-meta-row select:hover {
+  border-color: #cbd5e1;
+}
+
+.review-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.proposal-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-xs);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.proposal-card.active {
+  background: var(--info-soft);
+  border-left: 3px solid var(--primary);
+}
+
+.proposal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.proposal-evidence {
+  background: var(--bg);
+  border-left: 3px solid var(--primary-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.proposal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-accept {
+  background: var(--green-soft);
+  color: var(--green);
+  border: 1px solid var(--green-border);
+}
+
+.btn-accept:hover:not(:disabled) {
+  background: #d1fae5;
+}
+
+.btn-edit {
+  background: var(--surface-subtle);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.btn-reject {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.btn-reject:hover:not(:disabled) {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: var(--red-border);
+}
+
+.cross-course-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.cycle-chain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cycle-chip {
+  background: #fff;
+  border: 1px solid var(--red-border);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--red);
+}
+
+.wizard-stepper {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.wizard-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.wizard-step.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.wizard-step.done {
+  border-color: var(--green-border);
+  background: var(--green-soft);
+}
+
+.wizard-step-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.review-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 54px;
+  margin-top: 18px;
+  padding: 10px 16px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.workflow-inbox {
+  background: var(--surface);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.workflow-inbox-head {
+  font-size: 13px;
+  color: var(--primary-dark);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workflow-inbox-list {
+  display: grid;
+  gap: 8px;
+}
+
+.workflow-inbox-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+/* Accessible Modal Dialog */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.dialog-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.dialog-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dialog-message {
+  font-size: 13.5px;
+  color: var(--text);
+  white-space: pre-line;
+  line-height: 1.55;
+}
+
+.dialog-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-width: 480px) {
+  .page,
+  .container,
+  .dashboard-section,
+  .course-shell,
+  .learn-shell {
+    max-width: 100vw;
+    overflow-x: clip;
   }
 }

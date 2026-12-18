@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { AcademicForm, field } from './CatalogPages';
 import { AcademicUnavailable, useAcademicWorkspace } from './Workspace';
 
-type Section = 'permissions' | 'student-records' | 'terms' | 'sections' | 'section-enrollments';
+type Section = 'faculties' | 'permissions' | 'student-records' | 'terms' | 'sections' | 'section-enrollments';
 const titles: Record<Section, string> = {
+  faculties: 'Danh mục Khoa',
   permissions: 'Vai trò Faculty và phạm vi quyền',
   'student-records': 'Hồ sơ hành chính sinh viên',
   terms: 'Quản lý học kỳ',
@@ -20,6 +21,7 @@ export function AdminAcademicPage({ section }: { section: Section }) {
     `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')));
   const record = records.find((item) => item.id === recordId);
   const staff = catalog?.facultyAccounts.find((item) => item.id === recordId);
+  const facultyItem = catalog?.faculties.find((item) => item.id === recordId);
   const term = catalog?.terms.find((item) => item.id === recordId);
   const sectionItem = catalog?.sections.find((item) => item.id === recordId);
   const terms = catalog?.terms ?? [];
@@ -30,6 +32,25 @@ export function AdminAcademicPage({ section }: { section: Section }) {
     <main className="dashboard-section">
       <h1>{titles[section]}</h1>
       {!catalog && <AcademicUnavailable resource={titles[section]} />}
+      {section === 'faculties' && <>
+        <label className="field"><span>Khoa hiện có</span><select value={recordId} onChange={(event) => setRecordId(event.target.value)}>
+          <option value="">Thêm Khoa mới</option>
+          {(catalog?.faculties ?? []).map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
+        </select></label>
+        <AcademicForm key={recordId || 'new-fac'} action="Lưu danh mục Khoa"
+          command={(fields) => ({ type: 'faculty', id: facultyItem?.id, code: field(fields, 'code'), name: field(fields, 'name') })}>
+          <label className="field"><span>Mã Khoa</span><input name="code" required defaultValue={facultyItem?.code} placeholder="VD: CSE" /></label>
+          <label className="field"><span>Tên Khoa</span><input name="name" required defaultValue={facultyItem?.name} placeholder="VD: Khoa Khoa học và Kỹ thuật Máy tính" /></label>
+        </AcademicForm>
+        {catalog && catalog.faculties.length > 0 && (
+          <div className="academic-table" style={{ marginTop: 14 }}>
+            <table className="admin-table">
+              <thead><tr><th>Mã Khoa</th><th>Tên Khoa</th></tr></thead>
+              <tbody>{catalog.faculties.map((f) => <tr key={f.id}><td><code>{f.code}</code></td><td>{f.name}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+      </>}
       {section === 'permissions' && <>
         <label className="field"><span>Tài khoản</span><select value={recordId} onChange={(event) => setRecordId(event.target.value)}>
           <option value="">Chọn tài khoản</option>
@@ -41,7 +62,7 @@ export function AdminAcademicPage({ section }: { section: Section }) {
           <label className="field"><span>Vai trò</span><select name="role"><option value="faculty">Cán bộ Khoa</option></select></label>
           <label className="field"><span>Phạm vi Khoa</span><select name="scope" required defaultValue={staff?.scope ?? ''}>
             <option value="">Chọn đơn vị</option>
-            {[...new Set(catalog?.majors.map((item) => item.faculty))].map((item) => <option key={item}>{item}</option>)}
+            {(catalog?.faculties ?? []).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
           </select></label>
         </AcademicForm>
       </>}

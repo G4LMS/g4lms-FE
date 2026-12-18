@@ -13,6 +13,7 @@ import * as data from './fixtures';
 import { resolveRichConceptContent } from './conceptDetails';
 import { quizFixtures } from './quizFixtures';
 import { mockAccounts, mockPassword, mockStudentCode } from './accounts';
+import { notifyCourseGraphPublished } from './academicService';
 import {
   assignments, attendanceSessions, calendarEvents, conversationMessages, conversations, courseAnnouncements,
   courseOverallGrades, dashboardActivities, dsaTeacherCourseTopics, homepageSlides, loginHeroStats, messageContacts,
@@ -3335,6 +3336,7 @@ export const mockApi = {
     expectedMasterVersion: number,
     _idempotencyKey: string,
     draftId?: string,
+    effectiveTermNo?: number,
   ): Promise<PublishCourseResponse> {
     const state = ensureAuthoringState(courseId);
     if (!draftId && (state.relationRevision !== expectedRevision || state.masterVersion !== expectedMasterVersion)) {
@@ -3368,6 +3370,27 @@ export const mockApi = {
       state.coursePublished = true;
       persistAuthoring();
       const publicationId = `pub-${courseId}-${state.masterVersion}`;
+      const existingGraph = knowledgeGraphStore.get(courseId) ?? { nodes: [], edges: [] };
+      notifyCourseGraphPublished(
+        courseId,
+        course?.code ?? courseId,
+        {
+          publicationId,
+          releaseNo: state.masterVersion,
+          effectiveTermNo: effectiveTermNo ?? 261,
+          conceptCount: existingGraph.nodes.filter((n) => n.type === 'Concept').length,
+          loCount: existingGraph.nodes.filter((n) => n.type === 'LO').length,
+          publishedAt: new Intl.DateTimeFormat('vi-VN', {
+            timeZone: 'Asia/Bangkok',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          }).format(new Date()),
+        },
+        existingGraph,
+      );
       return wait({
         state: 'PUBLISHED',
         revision: expectedRevision,
@@ -3441,6 +3464,26 @@ export const mockApi = {
     state.coursePublished = true;
     persistAuthoring();
     const publicationId = `pub-${courseId}-${state.masterVersion}`;
+    notifyCourseGraphPublished(
+      courseId,
+      course?.code ?? courseId,
+      {
+        publicationId,
+        releaseNo: state.masterVersion,
+        effectiveTermNo: effectiveTermNo ?? 261,
+        conceptCount: nodes.filter((n) => n.type === 'Concept').length,
+        loCount: nodes.filter((n) => n.type === 'LO').length,
+        publishedAt: new Intl.DateTimeFormat('vi-VN', {
+          timeZone: 'Asia/Bangkok',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(new Date()),
+      },
+      { nodes, edges },
+    );
     return wait({
       state: 'PUBLISHED',
       revision: state.relationRevision,

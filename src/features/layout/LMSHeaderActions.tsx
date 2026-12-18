@@ -112,7 +112,7 @@ export default function LMSHeaderActions() {
       nav('/grades');
       return;
     }
-    nav('/teacher/courses');
+    nav('/teacher/grades');
   };
 
   return (

@@ -327,18 +327,6 @@ export function UnifiedCourseGraph({ role }: Props) {
     <div className={`page graph-page${canEdit ? ' teacher' : ''}`}>
       <AppHeader showEditToggle={showAuthoringEditor} editMode={editMode} onEditModeChange={setEditMode} />
 
-      {!(view === 'authoring' && canEdit) && (
-        <div className="crumbs top">
-          <a onClick={() => nav(canEdit ? '/teacher/courses' : '/home')}>{isVi ? 'Trang chủ' : 'Home'}</a>
-          <i>›</i>
-          <a onClick={() => nav(canEdit ? '/teacher/courses' : '/courses')}>{isVi ? 'Khóa học của tôi' : 'My courses'}</a>
-          <i>›</i>
-          <a>{courseName}</a>
-          <i>›</i>
-          <b>{isVi ? 'Đồ thị tri thức' : 'Knowledge graph'}</b>
-        </div>
-      )}
-
       <div className={`course-subheader${canEdit ? ' teacher' : ' compact-student'}${view === 'authoring' ? ' compact-authoring' : ''}`}>
         <div className="course-subheader-left">
           <CourseIndexSidebar courseId={courseId} role={role} inline />

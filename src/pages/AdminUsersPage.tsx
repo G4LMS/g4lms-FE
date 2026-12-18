@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useDialog } from '../features/common/DialogProvider';
 import { AppHeader } from '../features/layout/AppHeader';
+import { getFacultyNames } from '../../mockdata/academicService';
 import type { AdminUser, Role } from '../types';
 
 const roleLabels: Record<Role, string> = {
@@ -12,6 +14,7 @@ const roleLabels: Record<Role, string> = {
 };
 
 export default function AdminUsersPage() {
+  const dialog = useDialog();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -24,6 +27,8 @@ export default function AdminUsersPage() {
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editRole, setEditRole] = useState<Role>('student');
+  const facultyOptions = getFacultyNames();
+  const [editFacultyScope, setEditFacultyScope] = useState<string>(facultyOptions[0] ?? '');
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -66,6 +71,7 @@ export default function AdminUsersPage() {
     setEditName(user.name);
     setEditEmail(user.email);
     setEditRole(user.role);
+    setEditFacultyScope(facultyOptions[0] ?? '');
     setError('');
     setActionMessage('');
   };
@@ -74,6 +80,10 @@ export default function AdminUsersPage() {
     if (!editTarget) return;
     if (!editName.trim() || !editEmail.trim() || !editEmail.includes('@')) {
       setError('Vui lòng nhập họ tên và email hợp lệ.');
+      return;
+    }
+    if (editRole === 'faculty' && !editFacultyScope.trim()) {
+      setError('Vui lòng chọn phạm vi Khoa cho tài khoản Cán bộ Khoa.');
       return;
     }
     setBusyId(editTarget.id);
@@ -86,7 +96,11 @@ export default function AdminUsersPage() {
         role: editRole,
       });
       setUsers((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-      setActionMessage(`Đã cập nhật thông tin tài khoản ${updated.email}.`);
+      setActionMessage(
+        editRole === 'faculty'
+          ? `Đã cập nhật tài khoản ${updated.email} (Cán bộ Khoa · Phạm vi: ${editFacultyScope}).`
+          : `Đã cập nhật thông tin tài khoản ${updated.email}.`,
+      );
       setEditTarget(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể cập nhật tài khoản.');
@@ -117,7 +131,7 @@ export default function AdminUsersPage() {
 
   const deleteUser = async (user: AdminUser) => {
     if (user.role === 'admin') return;
-    if (!window.confirm(`Xóa tài khoản ${user.email}? Thao tác này không thể hoàn tác.`)) return;
+    if (!(await dialog.confirm(`Xóa tài khoản ${user.email}? Thao tác này không thể hoàn tác.`))) return;
     setBusyId(user.id);
     setError('');
     setActionMessage('');
@@ -170,15 +184,25 @@ export default function AdminUsersPage() {
                 <span>Vai trò</span>
                 <select
                   value={editRole}
-                  disabled={editTarget.role === 'admin' || editTarget.role === 'faculty'}
+                  disabled={editTarget.role === 'admin'}
                   onChange={(e) => setEditRole(e.target.value as Role)}
                 >
                   <option value="student">Sinh viên</option>
                   <option value="teacher">Giảng viên</option>
+                  <option value="faculty">Cán bộ Khoa</option>
                   {editTarget.role === 'admin' && <option value="admin">Quản trị viên</option>}
-                  {editTarget.role === 'faculty' && <option value="faculty">Cán bộ Khoa</option>}
                 </select>
               </label>
+              {editRole === 'faculty' && (
+                <label className="field">
+                  <span>Phạm vi Khoa</span>
+                  <select value={editFacultyScope} onChange={(e) => setEditFacultyScope(e.target.value)}>
+                    {facultyOptions.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="admin-row-actions" style={{ marginTop: 10 }}>
               <button className="btn btn-primary sm" type="button" disabled={busyId === editTarget.id} onClick={() => void saveEditUser()}>Lưu thay đổi</button>

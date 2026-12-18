@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../features/auth/AuthContext';
+import { useDialog } from '../features/common/DialogProvider';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
@@ -26,6 +27,7 @@ function localDateValue() {
 }
 
 export default function CourseAttendancePage() {
+  const dialog = useDialog();
   const { courseId = '' } = useParams();
   const { user } = useAuth();
   const { language } = useLanguage();
@@ -113,7 +115,7 @@ export default function CourseAttendancePage() {
   };
 
   const removeSession = async (session: AttendanceSession) => {
-    if (!window.confirm(isVi ? `Xóa buổi điểm danh "${session.title}" (${session.date})?` : `Delete session "${session.title}"?`)) return;
+    if (!(await dialog.confirm(isVi ? `Xóa buổi điểm danh "${session.title}" (${session.date})?` : `Delete session "${session.title}"?`))) return;
     setActionError('');
     setActionMessage('');
     setBusy(true);

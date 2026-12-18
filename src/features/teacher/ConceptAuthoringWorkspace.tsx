@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
+import { useDialog } from '../common/DialogProvider';
 import type {
   ConceptContentOverviewItem,
   ConceptQuiz,
@@ -163,6 +164,7 @@ export function ConceptAuthoringWorkspace({
   onBackToGraph,
   onOpenAuthoringWizard,
 }: Props) {
+  const dialog = useDialog();
   const [overview, setOverview] = useState<CourseConceptsContentOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [overviewError, setOverviewError] = useState('');
@@ -518,7 +520,7 @@ export function ConceptAuthoringWorkspace({
       });
       return;
     }
-    if (!window.confirm(`Xóa mục nội dung "${draft.title}"?`)) return;
+    if (!(await dialog.confirm(`Xóa mục nội dung "${draft.title}"?`))) return;
     setSavingKey(`content-del-${draft.key}`);
     setActionError('');
     setActionMessage('');
@@ -641,7 +643,7 @@ export function ConceptAuthoringWorkspace({
 
   const handleDeleteQuiz = async () => {
     if (!nodeData || !editingQuizId) return;
-    if (!window.confirm(`Xóa bài kiểm tra "${quizTitle}" của khái niệm này?`)) return;
+    if (!(await dialog.confirm(`Xóa bài kiểm tra "${quizTitle}" của khái niệm này?`))) return;
     setSavingKey('quiz-delete');
     setActionError('');
     setActionMessage('');

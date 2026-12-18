@@ -3,12 +3,14 @@ import { Megaphone } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../features/auth/AuthContext';
+import { useDialog } from '../features/common/DialogProvider';
 import { useAsync } from '../features/common/useAsync';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useLanguage } from '../features/i18n/LanguageContext';
 import type { Announcement } from '../types';
 
 export default function CourseAnnouncementsPage() {
+  const dialog = useDialog();
   const { courseId = '' } = useParams();
   const { user } = useAuth();
   const { language } = useLanguage();
@@ -86,7 +88,7 @@ export default function CourseAnnouncementsPage() {
   };
 
   const removeAnnouncement = async (item: Announcement) => {
-    if (!window.confirm(isVi ? `Xóa thông báo "${item.title}"?` : `Delete announcement "${item.title}"?`)) return;
+    if (!(await dialog.confirm(isVi ? `Xóa thông báo "${item.title}"?` : `Delete announcement "${item.title}"?`))) return;
     setActionError('');
     setActionMessage('');
     try {

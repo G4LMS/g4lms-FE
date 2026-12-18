@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useDialog } from '../features/common/DialogProvider';
 import { AppHeader } from '../features/layout/AppHeader';
 import { CourseToolbar } from '../features/courses/CourseToolbar';
 import { CourseCardShell } from '../features/courses/CourseCardShell';
 import { ProgressBar } from '../features/common/ProgressBar';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
-import { mockFacultyOptions } from '../../mockdata/accounts';
+import { getFacultyNames } from '../../mockdata/academicService';
 import { mockUiExamples } from '../../mockdata/uiExamples';
 import type { CourseTheme, TeacherCourse } from '../types';
 
 export default function TeacherCoursesPage() {
+  const dialog = useDialog();
   const { language, t } = useLanguage();
   const isVi = language === 'vi';
   const statusOptions = isVi
@@ -27,7 +29,8 @@ export default function TeacherCoursesPage() {
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [faculty, setFaculty] = useState<string>(mockFacultyOptions[0]);
+  const facultyOptions = getFacultyNames();
+  const [faculty, setFaculty] = useState<string>(facultyOptions[0] ?? '');
   const [semester, setSemester] = useState(new Date().getMonth() < 6 ? 'HK2' : 'HK1');
   const [year, setYear] = useState(new Date().getFullYear());
   const [theme, setTheme] = useState<CourseTheme>('blue');
@@ -44,7 +47,7 @@ export default function TeacherCoursesPage() {
     setCode('');
     setTitle('');
     setDescription('');
-    setFaculty(mockFacultyOptions[0]);
+    setFaculty(facultyOptions[0] ?? '');
     setSemester(new Date().getMonth() < 6 ? 'HK2' : 'HK1');
     setYear(new Date().getFullYear());
     setTheme('blue');
@@ -117,7 +120,7 @@ export default function TeacherCoursesPage() {
   };
 
   const removeCourse = async (course: TeacherCourse) => {
-    if (!window.confirm(isVi ? `Xóa khóa học ${course.code} - ${course.title}?` : `Delete course ${course.code}?`)) return;
+    if (!(await dialog.confirm(isVi ? `Xóa khóa học ${course.code} - ${course.title}?` : `Delete course ${course.code}?`))) return;
     setActionError('');
     setActionMessage('');
     try {
@@ -263,7 +266,7 @@ export default function TeacherCoursesPage() {
             <label>
               {isVi ? 'Khoa' : 'Faculty'}
               <select value={faculty} onChange={(e) => setFaculty(e.target.value)}>
-                {mockFacultyOptions.map((option) => <option key={option}>{option}</option>)}
+                {facultyOptions.map((option) => <option key={option}>{option}</option>)}
               </select>
             </label>
             <label>

@@ -1,13 +1,23 @@
 import type { Role } from '../../types';
 
+/**
+ * Hằng số vai trò tập trung để dễ đổi nếu BE chốt tên khác (ví dụ: 'faculty_officer').
+ */
+export const ROLES = {
+  STUDENT: 'student',
+  TEACHER: 'teacher',
+  FACULTY: 'faculty',
+  ADMIN: 'admin',
+} as const satisfies Record<string, Role>;
+
 export function roleHome(role?: string): string {
   switch (role) {
-    case 'student':
-    case 'teacher':
+    case ROLES.STUDENT:
+    case ROLES.TEACHER:
       return '/home';
-    case 'faculty':
+    case ROLES.FACULTY:
       return '/faculty';
-    case 'admin':
+    case ROLES.ADMIN:
       return '/admin';
     default:
       return '/login';
@@ -15,7 +25,7 @@ export function roleHome(role?: string): string {
 }
 
 export function defaultProtectedRoute(role: Role): string {
-  if (role === 'student') return '/courses';
-  if (role === 'teacher') return '/teacher/courses';
+  if (role === ROLES.STUDENT) return '/courses';
+  if (role === ROLES.TEACHER) return '/teacher/courses';
   return roleHome(role);
 }

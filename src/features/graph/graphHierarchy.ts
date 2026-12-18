@@ -37,9 +37,9 @@ export const NODE_STYLES: Record<string, NodeStyle> = {
 
 export const EDGE_STYLES: Record<string, EdgeStyle> = {
   PREREQUISITE: { color: '#46556f', w: 2, dash: '', arrow: true, dist: 130, str: 0.25, vi: 'Tiên quyết' },
-  PRIOR_STUDY: { color: '#46556f', w: 2, dash: '6 3', arrow: true, dist: 130, str: 0.25, vi: 'Học trước' },
-  SUPPORTING: { color: '#14837b', w: 1.6, dash: '3 4', arrow: true, dist: 150, str: 0.14, vi: 'Bổ trợ' },
-  COREQUISITE: { color: '#7a50a4', w: 1.6, dash: '5 4', arrow: false, dist: 150, str: 0.14, vi: 'Song hành' },
+  PRIOR_STUDY: { color: '#46556f', w: 2, dash: '6 3', arrow: true, dist: 130, str: 0.25, vi: 'Học trước (HT)' },
+  SUPPORTING: { color: '#14837b', w: 1.6, dash: '3 4', arrow: true, dist: 150, str: 0.14, vi: 'Khuyến nghị (KN)' },
+  COREQUISITE: { color: '#7a50a4', w: 1.6, dash: '5 4', arrow: false, dist: 150, str: 0.14, vi: 'Song hành (SH)' },
   PART_OF: { color: '#1f9d68', w: 2.5, dash: '', arrow: true, dist: 100, str: 0.42, vi: 'Là một phần của' },
   RELATED_TO: { color: '#8e98a8', w: 1.6, dash: '5 4', arrow: false, dist: 150, str: 0.14, vi: 'Liên quan' },
   DEVELOP: { color: '#9b6bd1', w: 1.8, dash: '', arrow: true, dist: 150, str: 0.22, vi: 'Góp phần đạt' },

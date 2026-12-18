@@ -739,7 +739,7 @@ export interface HeatSpot {
 export interface ContentItem {
   id: string;
   kind: 'Definition' | 'Example' | 'Video' | 'Document';
-  role?: 'definition' | 'example';
+  role?: 'definition' | 'example' | 'video' | 'reference';
   status: 'approved' | 'draft';
   title: string;
   bodyText?: string;

@@ -1,4 +1,5 @@
 import { BookOpen, FolderOpen, Pencil, Plus, Target, X, Sparkles, CheckCircle2 } from 'lucide-react';
+import { useDialog } from '../common/DialogProvider';
 import type { TeacherCluster, TeacherNode } from '../../types';
 import { teacherNodeStatusLabel } from './statusLabels';
 
@@ -27,6 +28,7 @@ export function TeacherInspector({
   onRemoveLo,
   onStartLearning,
 }: Props) {
+  const dialog = useDialog();
   if (node && !node.ghost) {
     return (
       <aside className="inspector">
@@ -71,8 +73,8 @@ export function TeacherInspector({
               <button
                 type="button"
                 className="lo-chip add"
-                onClick={() => {
-                  const next = window.prompt('Nhập mã chuẩn đầu ra (VD: LO1, LO2):', 'LO1');
+                onClick={async () => {
+                  const next = await dialog.prompt('Nhập mã chuẩn đầu ra (VD: LO1, LO2):', 'LO1');
                   if (next?.trim()) onAddLo(node.id, next.trim().toUpperCase());
                 }}
               >

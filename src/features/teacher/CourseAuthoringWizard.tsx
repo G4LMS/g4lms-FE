@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
+import { useDialog } from '../common/DialogProvider';
 import { LessonWeekEditor } from './LessonWeekEditor';
 import { OutlineScheduleEditor } from './OutlineScheduleEditor';
 import { SemesterAuthoringPanel } from './SemesterAuthoringPanel';
@@ -176,6 +177,7 @@ function formatJobError(err?: string): string {
 }
 
 export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph: _hasPublishedGraph = false, onPublishedGraph, onGraphUpdated, onAuthorConceptContent }: Props) {
+  const dialog = useDialog();
   const [step, setStep] = useState<Step>(1);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -958,7 +960,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
   };
 
   const handleDiscardChapterDraft = async () => {
-    if (!currentChapter || !window.confirm('Hủy toàn bộ bản nháp bài học của chương này? (Tài liệu PDF đã tải vẫn được giữ)')) {
+    if (!currentChapter || !(await dialog.confirm('Hủy toàn bộ bản nháp bài học của chương này? (Tài liệu PDF đã tải vẫn được giữ)'))) {
       return;
     }
     setBusy(true);
@@ -1224,10 +1226,10 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
         const ids = reason instanceof ApiError
           ? reason.details?.removedEdgeIds ?? reason.details?.removed_edge_ids : undefined;
         if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === 'string')) throw reason;
-        if (!window.confirm(`Ghép chương sẽ loại các cạnh sau:\n${ids.map((id) => {
+        if (!(await dialog.confirm(`Ghép chương sẽ loại các cạnh sau:\n${ids.map((id) => {
           const edge = relations.find((item) => item.id === id);
           return edge ? `${edge.sourceName} → ${edge.targetName}` : id;
-        }).join('\n')}\nXác nhận ghép chương?`)) return;
+        }).join('\n')}\nXác nhận ghép chương?`))) return;
         result = await api.mergeChapter(courseId, relationWeekId, { ...input, acknowledgedRemovedEdgeIds: ids });
       }
       setMasterVersion(result.masterVersion);
@@ -1248,9 +1250,9 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
     const pendingRels = relations.filter((r) => r.decision === 'PENDING');
     if (
       pendingRels.length > 0 &&
-      !window.confirm(
+      !(await dialog.confirm(
         `Còn ${pendingRels.length} quan hệ chưa bấm duyệt riêng. Hệ thống sẽ tự động duyệt các quan hệ hợp lệ còn lại và lưu thành một phiên bản bản nháp mới. Tiếp tục?`,
-      )
+      ))
     ) {
       return;
     }
@@ -1400,7 +1402,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
   };
 
   const handleDiscardRelations = async () => {
-    if (!window.confirm('Xác nhận hủy bản nháp quan hệ của chương đang chọn?')) return;
+    if (!(await dialog.confirm('Xác nhận hủy bản nháp quan hệ của chương đang chọn?'))) return;
     setBusy(true);
     setError('');
     try {
@@ -1468,7 +1470,21 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
     } catch (reason) {
       const latestTerm = reason instanceof ApiError ? reason.details?.latestEffectiveTermNo ?? reason.details?.latest_effective_term_no : undefined;
       if (typeof latestTerm === 'number') setLatestEffectiveTerm(latestTerm);
-      setError(reason instanceof Error ? reason.message : 'Không thể phát hành đồ thị học phần.');
+      if (reason instanceof ApiError && Array.isArray(reason.details?.errors) && reason.details.errors.length > 0) {
+        const formatted = reason.details.errors.map((entry: unknown) => {
+          if (typeof entry === 'string') return entry;
+          if (entry && typeof entry === 'object') {
+            const e = entry as { code?: unknown; message?: unknown; chapterId?: unknown };
+            const code = typeof e.code === 'string' ? `[${e.code}] ` : '';
+            const msg = typeof e.message === 'string' ? e.message : JSON.stringify(entry);
+            return `${code}${msg}`;
+          }
+          return String(entry);
+        });
+        setError(`${reason.message}: ${formatted.join(' · ')}`);
+      } else {
+        setError(reason instanceof Error ? reason.message : 'Không thể phát hành đồ thị học phần.');
+      }
     } finally {
       setBusy(false);
     }
