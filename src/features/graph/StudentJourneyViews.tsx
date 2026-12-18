@@ -1,5 +1,4 @@
 import {
-  AlertCircle,
   ArrowRight,
   BookOpen,
   Check,
@@ -24,23 +23,20 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KnowledgeGraphData, KnowledgeGraphNode } from '../../types';
+import type { KnowledgeGraphData, KnowledgeGraphNode, LearningPathStep } from '../../types';
+import { extractChapterMeta } from './graphHierarchy';
+import { buildLearningPath, canOpenStep, formatPathDueDate } from './studentLearningPath';
 
 const SHOW_PREREQ_ARCS = false;
+const EMPTY_NODES: KnowledgeGraphNode[] = [];
 
 interface Props {
   courseId: string;
   data: KnowledgeGraphData;
+  steps: LearningPathStep[];
   mode: 'path' | 'list';
   onOpenLearn: (nodeId: string) => void;
   onFocusInGraph: (nodeId: string) => void;
-}
-
-interface GroupedBucket {
-  key: string;
-  label: string;
-  sortOrder: number;
-  nodes: KnowledgeGraphNode[];
 }
 
 const PASTEL_TYPE_STYLE: Record<string, { bg: string; border: string; badgeBg: string; text: string; label: string }> = {
@@ -54,64 +50,6 @@ const PASTEL_TYPE_STYLE: Record<string, { bg: string; border: string; badgeBg: s
 
 function styleOf(type: string) {
   return PASTEL_TYPE_STYLE[type] ?? PASTEL_TYPE_STYLE.Concept;
-}
-
-function formatStudentChapterTitle(num: number, rawTitle?: unknown): string {
-  const titleStr = typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim() : '';
-  if (!titleStr || /^(Tuần|Week|Chương|Chapter)\s+\d+$/i.test(titleStr)) {
-    return `Chương ${num}`;
-  }
-  if (/^(Chương|Chapter)\s+/i.test(titleStr)) {
-    return titleStr;
-  }
-  if (/^(Tuần|Week)\s+\d+/i.test(titleStr)) {
-    return titleStr.replace(/^(Tuần|Week)\s+(\d+)/i, 'Chương $2');
-  }
-  return `Chương ${num}: ${titleStr}`;
-}
-
-function groupKeyOf(node: KnowledgeGraphNode): { key: string; label: string; sortOrder: number } {
-  const props = (node.properties ?? {}) as Record<string, unknown>;
-  const rawTitle = props.chapter_title ?? props.chapterTitle;
-  const chapter = props.chapter_id ?? props.chapterId;
-  if (typeof chapter === 'string' && chapter.trim()) {
-    const match = chapter.match(/\d+/);
-    const num = match ? Number(match[0]) : 500;
-    return {
-      key: `ch-${chapter}`,
-      label: match ? formatStudentChapterTitle(num, rawTitle) : (typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim() : chapter),
-      sortOrder: num,
-    };
-  }
-  const week = props.default_week ?? props.defaultWeek ?? props.week;
-  if (typeof week === 'number' && Number.isFinite(week)) {
-    return {
-      key: `ch-ch${week}`,
-      label: formatStudentChapterTitle(week, rawTitle),
-      sortOrder: week,
-    };
-  }
-  return { key: 'general', label: 'Tổng quan & Khái niệm chung', sortOrder: 999 };
-}
-
-function chapterInfoOf(node: KnowledgeGraphNode): { key: string; label: string; sortOrder: number } {
-  const props = (node.properties ?? {}) as Record<string, unknown>;
-  const rawTitle = props.chapter_title ?? props.chapterTitle;
-  const raw = props.chapter_id ?? props.chapterId;
-  if (typeof raw === 'string' && raw.trim()) {
-    const match = raw.match(/\d+/);
-    const num = match ? Number(match[0]) : 500;
-    return {
-      key: raw.trim(),
-      label: match ? formatStudentChapterTitle(num, rawTitle) : (typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim() : raw.trim()),
-      sortOrder: num,
-    };
-  }
-  const week = props.default_week ?? props.defaultWeek ?? props.week;
-  if (typeof week === 'number' && Number.isFinite(week)) {
-    return { key: `ch${week}`, label: formatStudentChapterTitle(week, rawTitle), sortOrder: week };
-  }
-  return { key: 'other', label: 'Nội dung chung', sortOrder: 999 };
 }
 
 const ROADMAP_WIDTH = 920;
@@ -128,82 +66,16 @@ function nodePos(index: number): { x: number; y: number } {
   };
 }
 
-export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocusInGraph }: Props) {
-  const studyNodes = useMemo(
-    () => data.nodes.filter((n) => n.type !== 'Content' && n.type !== 'Course' && n.type !== 'LO'),
-    [data.nodes],
+export function StudentJourneyViews({ courseId, data, steps, mode, onOpenLearn, onFocusInGraph }: Props) {
+  const { groups, states: learningStateMap, nextNode } = useMemo(
+    () => buildLearningPath(steps, data.nodes),
+    [steps, data.nodes],
   );
-
-  const buckets = useMemo(() => {
-    const map = new Map<string, GroupedBucket>();
-    for (const node of studyNodes) {
-      const g = groupKeyOf(node);
-      const existing = map.get(g.key);
-      if (existing) {
-        existing.nodes.push(node);
-        if (g.label.length > existing.label.length && !/^Chương \d+$/i.test(g.label)) {
-          existing.label = g.label;
-        }
-      } else {
-        map.set(g.key, { ...g, nodes: [node] });
-      }
-    }
-    return Array.from(map.values())
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((bucket) => {
-        const idsInBucket = new Set(bucket.nodes.map((n) => n.id));
-        const inDeg = new Map<string, number>();
-        const adj = new Map<string, string[]>();
-        for (const n of bucket.nodes) {
-          inDeg.set(n.id, 0);
-          adj.set(n.id, []);
-        }
-        for (const e of data.edges) {
-          if (e.type === 'PREREQUISITE' && idsInBucket.has(e.source) && idsInBucket.has(e.target) && e.source !== e.target) {
-            adj.get(e.source)!.push(e.target);
-            inDeg.set(e.target, (inDeg.get(e.target) ?? 0) + 1);
-          }
-        }
-        const topoRank = new Map<string, number>();
-        const ready = bucket.nodes.filter((n) => (inDeg.get(n.id) ?? 0) === 0);
-        let rank = 0;
-        while (ready.length > 0) {
-          ready.sort((a, b) => a.name.localeCompare(b.name));
-          const cur = ready.shift()!;
-          topoRank.set(cur.id, rank++);
-          for (const nxt of adj.get(cur.id) ?? []) {
-            const d = (inDeg.get(nxt) ?? 0) - 1;
-            inDeg.set(nxt, d);
-            if (d === 0) {
-              const nxtNode = bucket.nodes.find((x) => x.id === nxt);
-              if (nxtNode) ready.push(nxtNode);
-            }
-          }
-        }
-        const sortedNodes = [...bucket.nodes].sort((a, b) => {
-          const seqA = Number((a.properties ?? {}).step_seq);
-          const seqB = Number((b.properties ?? {}).step_seq);
-          const hasSeqA = Number.isFinite(seqA) && seqA > 0;
-          const hasSeqB = Number.isFinite(seqB) && seqB > 0;
-          if (hasSeqA && hasSeqB && seqA !== seqB) return seqA - seqB;
-          if (hasSeqA !== hasSeqB) return hasSeqA ? -1 : 1;
-          const ra = topoRank.get(a.id) ?? 9999;
-          const rb = topoRank.get(b.id) ?? 9999;
-          if (ra !== rb) return ra - rb;
-          return a.name.localeCompare(b.name);
-        });
-        const chapterLabels: string[] = [];
-        const seenCh = new Set<string>();
-        for (const n of sortedNodes) {
-          const ch = chapterInfoOf(n);
-          if (ch.key !== 'other' && !seenCh.has(ch.key)) {
-            seenCh.add(ch.key);
-            chapterLabels.push(ch.label);
-          }
-        }
-        return { ...bucket, nodes: sortedNodes, chapterLabels };
-      });
-  }, [studyNodes, data.edges]);
+  const buckets = useMemo(() => groups.map((group) => ({
+    ...group,
+    chapterLabels: [...new Set(group.nodes.map((node) => extractChapterMeta(node).name))],
+  })), [groups]);
+  const studyNodes = useMemo(() => buckets.flatMap((bucket) => bucket.nodes), [buckets]);
 
   const [selectedBucketKey, setSelectedBucketKey] = useState<string>(() => buckets[0]?.key ?? 'general');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -211,7 +83,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'learning' | 'remedial' | 'unlearned' | 'locked'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'learning' | 'unlearned' | 'locked'>('all');
   const [openBuckets, setOpenBuckets] = useState<Record<string, boolean>>({});
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -222,83 +94,6 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({ width: 900, height: 600 });
   const pendingFocusNodeIdRef = useRef<string | null>(null);
   const autoFramedKeyRef = useRef<string>('');
-
-  type LearningState = 'mastered' | 'learning' | 'remedial' | 'unlearned' | 'locked';
-
-  const learningStateMap = useMemo(() => {
-    const map = new Map<string, { state: LearningState; lockReason?: string; blockingIds: string[] }>();
-    const prereqSources = new Map<string, string[]>();
-    const nameById = new Map(data.nodes.map((n) => [n.id, n.name]));
-
-    for (const e of data.edges) {
-      if (e.type === 'PREREQUISITE' && (e.properties ?? {}).strength !== 'soft') {
-        const arr = prereqSources.get(e.target) ?? [];
-        arr.push(e.source);
-        prereqSources.set(e.target, arr);
-      }
-    }
-
-    let hasLearning = false;
-    let hasRemedial = false;
-
-    for (const node of studyNodes) {
-      const p = (node.properties ?? {}) as Record<string, unknown>;
-      const ls = String(p.learning_state ?? p.learningState ?? '');
-      const masteryVal = typeof p.mastery === 'number' ? p.mastery : null;
-
-      if (ls === 'mastered' || (masteryVal !== null && masteryVal >= 70)) {
-        map.set(node.id, { state: 'mastered', blockingIds: [] });
-      } else if (ls === 'learning') {
-        hasLearning = true;
-        map.set(node.id, { state: 'learning', blockingIds: [] });
-      } else if (ls === 'remedial' || p.status === 'proposed' || p.status === 'pending_review') {
-        hasRemedial = true;
-        map.set(node.id, { state: 'remedial', blockingIds: [] });
-      } else if (ls === 'locked') {
-        map.set(node.id, { state: 'locked', blockingIds: [] });
-      } else {
-        map.set(node.id, { state: 'unlearned', blockingIds: [] });
-      }
-    }
-
-    for (const node of studyNodes) {
-      const cur = map.get(node.id);
-      if (!cur || cur.state === 'mastered' || cur.state === 'learning') continue;
-      const reqs = prereqSources.get(node.id) ?? [];
-      const missingIds = reqs.filter((srcId) => map.get(srcId)?.state !== 'mastered');
-      if (missingIds.length > 0) {
-        map.set(node.id, {
-          state: 'locked',
-          lockReason: `Cần hoàn thành: ${nameById.get(missingIds[0]) ?? missingIds[0]}`,
-          blockingIds: missingIds,
-        });
-      } else if (cur.state === 'locked') {
-        map.set(node.id, { state: 'locked', lockReason: 'Cần hoàn thành khái niệm tiên quyết trước', blockingIds: [] });
-      }
-    }
-
-    const orderedStudyNodes = buckets.flatMap((b) => b.nodes);
-    const orderedSource = orderedStudyNodes.length > 0 ? orderedStudyNodes : studyNodes;
-    if (!hasLearning) {
-      const firstOpen =
-        orderedSource.find((n) => map.get(n.id)?.state === 'unlearned') ??
-        orderedSource.find((n) => map.get(n.id)?.state !== 'locked') ??
-        orderedSource[0];
-      if (firstOpen && map.get(firstOpen.id)?.state !== 'locked') {
-        map.set(firstOpen.id, { state: 'learning', blockingIds: [] });
-      }
-    }
-    if (!hasRemedial) {
-      const candidate = orderedSource.find((n) => {
-        const s = map.get(n.id)?.state;
-        const conf = typeof n.properties?.confidence === 'number' ? n.properties.confidence : 1;
-        return s === 'unlearned' && conf < 0.85;
-      });
-      if (candidate) map.set(candidate.id, { state: 'remedial', blockingIds: [] });
-    }
-
-    return map;
-  }, [studyNodes, buckets, data.edges, data.nodes]);
 
   useEffect(() => {
     if (!buckets.length) return;
@@ -311,12 +106,12 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
   }, [buckets, selectedBucketKey, learningStateMap]);
 
   const activeBucket = buckets.find((b) => b.key === selectedBucketKey) ?? buckets[0];
-  const activeNodes = activeBucket?.nodes ?? [];
+  const activeNodes = activeBucket?.nodes ?? EMPTY_NODES;
   const canvasHeight = Math.max(420, ROADMAP_TOP_Y + Math.max(0, activeNodes.length - 1) * ROADMAP_STEP_Y + 140);
 
   const firstPendingIndex = activeNodes.findIndex((n) => {
     const st = learningStateMap.get(n.id)?.state;
-    return st !== 'mastered' && st !== 'locked';
+    return st !== 'mastered' && canOpenStep(st);
   });
   const activeNodeIdx = activeNodes.findIndex((n) => learningStateMap.get(n.id)?.state === 'learning');
   const resolvedFocusIdx = activeNodeIdx >= 0 ? activeNodeIdx : firstPendingIndex >= 0 ? firstPendingIndex : 0;
@@ -489,7 +284,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
       .map((b) => {
         const masteredCount = b.nodes.filter((n) => learningStateMap.get(n.id)?.state === 'mastered').length;
         const matchingNodes = b.nodes.filter((n) => {
-          const st = learningStateMap.get(n.id)?.state ?? 'unlearned';
+          const st = learningStateMap.get(n.id)?.state ?? 'unavailable';
           if (statusFilter !== 'all' && st !== statusFilter) return false;
           if (!q) return true;
           return `${n.name} ${n.description ?? ''} ${n.id}`.toLowerCase().includes(q);
@@ -501,33 +296,23 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
 
   const counts = useMemo(() => {
     let learning = 0;
-    let remedial = 0;
     let unlearned = 0;
     let locked = 0;
     for (const n of studyNodes) {
-      const st = learningStateMap.get(n.id)?.state ?? 'unlearned';
+      const st = learningStateMap.get(n.id)?.state ?? 'unavailable';
       if (st === 'learning') learning += 1;
-      else if (st === 'remedial') remedial += 1;
       else if (st === 'locked') locked += 1;
       else if (st === 'unlearned') unlearned += 1;
     }
-    return { all: studyNodes.length, learning, remedial, unlearned, locked };
+    return { all: studyNodes.length, learning, unlearned, locked };
   }, [studyNodes, learningStateMap]);
 
   const overallProgress = useMemo(() => {
     const masteredTotal = studyNodes.filter((n) => learningStateMap.get(n.id)?.state === 'mastered').length;
     const totalConcepts = studyNodes.length;
     const pctTotal = totalConcepts > 0 ? Math.round((masteredTotal / totalConcepts) * 100) : 0;
-    const orderedAll = buckets.flatMap((b) => b.nodes);
-    const nextNode =
-      orderedAll.find((n) => learningStateMap.get(n.id)?.state === 'learning') ??
-      orderedAll.find((n) => {
-        const st = learningStateMap.get(n.id)?.state;
-        return st !== 'mastered' && st !== 'locked';
-      }) ??
-      null;
     return { masteredTotal, totalConcepts, pctTotal, nextNode };
-  }, [studyNodes, buckets, learningStateMap]);
+  }, [studyNodes, learningStateMap, nextNode]);
 
   const activeBucketIdx = buckets.findIndex((b) => b.key === activeBucket?.key);
   const prevBucket = activeBucketIdx > 0 ? buckets[activeBucketIdx - 1] : null;
@@ -546,7 +331,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
           <div className="sj-rail-head">
             <div className="sj-rail-head-row">
               {!railCollapsed && (
-                <strong style={{ fontSize: 13, color: '#0f172a' }}>Chương học ({buckets.length})</strong>
+                <strong style={{ fontSize: 13, color: '#0f172a' }}>Tuần học ({buckets.length})</strong>
               )}
               <button
                 type="button"
@@ -577,7 +362,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                     {overallProgress.pctTotal}% hoàn thành
                   </div>
                   <div className="muted-xs">
-                    {overallProgress.masteredTotal}/{overallProgress.totalConcepts} khái niệm đã vững
+                    {overallProgress.masteredTotal}/{overallProgress.totalConcepts} bài đã hoàn thành
                   </div>
                   {overallProgress.nextNode && (
                     <button
@@ -633,7 +418,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                   className={`sj-chapter-btn${active ? ' is-active' : ''}${bucketLocked ? ' is-locked' : ''}`}
                 >
                   <div className="sj-chapter-btn-top">
-                    <span className="sj-chapter-badge">Chương {idx + 1}</span>
+                    <span className="sj-chapter-badge">{bucket.label}</span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#64748b' }}>
                       {allDone ? (
                         <Check size={13} color="#16a34a" />
@@ -645,7 +430,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                       <b>{masteredCnt}/{bucket.nodes.length}</b>
                     </span>
                   </div>
-                  <div className="sj-chapter-title">{bucket.label.replace(/^Chương \d+\s*[:\-–]\s*/i, '')}</div>
+                  <div className="sj-chapter-title">{bucket.chapterLabels.join(' · ')}</div>
                   <div className="sj-mini-bar">
                     <div className="sj-mini-bar-fill" style={{ width: `${chPct}%` }} />
                   </div>
@@ -667,7 +452,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                   type="button"
                   className="kg-btn sm"
                   disabled={!prevBucket}
-                  title={prevBucket ? prevBucket.label : 'Chương đầu'}
+                  title={prevBucket ? prevBucket.label : 'Tuần đầu'}
                   onClick={() => {
                     if (prevBucket) {
                       setSelectedBucketKey(prevBucket.key);
@@ -681,7 +466,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                   type="button"
                   className="kg-btn sm"
                   disabled={!nextBucket}
-                  title={nextBucket ? nextBucket.label : 'Chương cuối'}
+                  title={nextBucket ? nextBucket.label : 'Tuần cuối'}
                   onClick={() => {
                     if (nextBucket) {
                       setSelectedBucketKey(nextBucket.key);
@@ -696,13 +481,13 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                     {activeBucket.label}
                   </div>
                   <div className="muted-xs">
-                    {masteredInActive}/{activeNodes.length} khái niệm đã vững · {activeNodes.length} bước học
+                    {masteredInActive}/{activeNodes.length} bài đã hoàn thành · {activeNodes.length} bước học
                   </div>
                 </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span className="sj-legend-dot"><i style={{ background: '#10b981' }} />Đã vững</span>
+                <span className="sj-legend-dot"><i style={{ background: '#10b981' }} />Đã hoàn thành</span>
                 <span className="sj-legend-dot"><i style={{ background: '#0284c7' }} />Đang học</span>
                 <span className="sj-legend-dot"><i style={{ background: '#93c5fd' }} />Sẵn sàng</span>
                 <span className="sj-legend-dot"><i style={{ background: '#cbd5e1' }} />Khóa</span>
@@ -730,7 +515,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
           {activeNodes.length === 0 ? (
             <div style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24 }}>
               <div className="admin-card" style={{ padding: 28, textAlign: 'center' }}>
-                <p className="muted">Chưa có khái niệm nào trong chương này.</p>
+                <p className="muted">Chưa có khái niệm nào trong tuần này.</p>
               </div>
             </div>
           ) : (
@@ -898,14 +683,14 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                     const lInfo = learningStateMap.get(node.id);
                     const lState = lInfo?.state ?? 'unlearned';
                     const isDone = lState === 'mastered';
-                    const isCurrent = lState === 'learning' || (index === resolvedFocusIdx && lState !== 'locked' && !isDone);
-                    const isLocked = lState === 'locked';
+                    const isCurrent = lState === 'learning';
+                    const isLocked = !canOpenStep(lState);
                     const isSelected = selectedNodeId === node.id;
                     const isRelated =
                       focusDepIds.incoming.has(node.id) || focusDepIds.outgoing.has(node.id);
                     const labelOnLeft = pos.x > ROADMAP_CENTER_X + 20;
 
-                    const stepSeq = Number(p.step_seq ?? 0);
+                    const stepSeq = lInfo?.sequence ?? 0;
                     const contentCnt = Number(p.approved_content_count ?? 0);
                     const quizCnt = Number(p.published_quiz_count ?? 0);
                     const durationMin = Number(p.duration_min ?? p.durationMin ?? 0);
@@ -977,7 +762,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                                       : st.text,
                               }}
                             >
-                              {isCurrent ? 'Đang học' : isDone ? 'Đã vững' : isLocked ? 'Đang khóa' : 'Sẵn sàng'}
+                              {isCurrent ? 'Đang học' : isDone ? 'Đã hoàn thành' : isLocked ? 'Đang khóa' : 'Sẵn sàng'}
                             </span>
                           </div>
 
@@ -1151,7 +936,6 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                   [
                     ['all', `Tất cả (${counts.all})`],
                     ['learning', `Đang học (${counts.learning})`],
-                    ['remedial', `Cần ôn (${counts.remedial})`],
                     ['unlearned', `Chưa học (${counts.unlearned})`],
                     ['locked', `Khóa (${counts.locked})`],
                   ] as const
@@ -1222,7 +1006,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                           <div style={{ fontWeight: 700, color: '#0369a1', fontSize: 13 }}>
                             {bucket.masteredCount}/{bucket.totalInBucket}
                           </div>
-                          <div className="muted-xs">khái niệm đã vững</div>
+                          <div className="muted-xs">bài đã hoàn thành</div>
                         </div>
                         {isOpen ? <ChevronDown size={16} color="#64748b" /> : <ChevronRight size={16} color="#64748b" />}
                       </button>
@@ -1230,19 +1014,17 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                       {isOpen && (
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
                           {bucket.nodes.map((node) => {
-                            const info = learningStateMap.get(node.id) ?? { state: 'unlearned' as const, blockingIds: [] };
+                            const info = learningStateMap.get(node.id)!;
                             const st = info.state;
                             const typeStyle = styleOf(node.type);
                             const props = (node.properties ?? {}) as Record<string, unknown>;
                             const duration = props.duration_min ?? props.durationMin;
-                            const stepSeq = Number(props.step_seq ?? 0);
+                            const stepSeq = info.sequence;
                             const isSelected = selectedNodeId === node.id;
 
                             const rowBg =
                               st === 'learning'
                                 ? '#f0f9ff'
-                                : st === 'remedial'
-                                  ? '#fffbeb'
                                   : isSelected
                                     ? typeStyle.bg
                                     : '#fff';
@@ -1250,8 +1032,6 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                             const leftBorder =
                               st === 'learning'
                                 ? '3px solid #0284c7'
-                                : st === 'remedial'
-                                  ? '3px solid #d97706'
                                   : '3px solid transparent';
 
                             return (
@@ -1274,8 +1054,6 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                                         ? '#86efac'
                                         : st === 'learning'
                                           ? '#7dd3fc'
-                                          : st === 'remedial'
-                                            ? '#fcd34d'
                                             : '#cbd5e1'
                                     }`,
                                     background:
@@ -1283,16 +1061,12 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                                         ? '#ecfdf5'
                                         : st === 'learning'
                                           ? '#e0f2fe'
-                                          : st === 'remedial'
-                                            ? '#fef3c7'
                                             : '#f8fafc',
                                     color:
                                       st === 'mastered'
                                         ? '#16a34a'
                                         : st === 'learning'
                                           ? '#0284c7'
-                                          : st === 'remedial'
-                                            ? '#d97706'
                                             : '#64748b',
                                     display: 'grid',
                                     placeItems: 'center',
@@ -1303,9 +1077,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                                     <Check size={16} />
                                   ) : st === 'learning' ? (
                                     <LoaderCircle size={16} className="sj-spin-icon" />
-                                  ) : st === 'remedial' ? (
-                                    <AlertCircle size={16} />
-                                  ) : st === 'locked' ? (
+                                  ) : !canOpenStep(st) ? (
                                     <Lock size={15} />
                                   ) : (
                                     <BookOpen size={15} />
@@ -1324,21 +1096,20 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                                       </span>
                                     )}
                                   </div>
-                                  <div className="muted-xs" style={{ marginTop: 2, color: st === 'remedial' ? '#b45309' : st === 'learning' ? '#0284c7' : '#64748b' }}>
+                                  <div className="muted-xs" style={{ marginTop: 2, color: st === 'learning' ? '#0284c7' : '#64748b' }}>
                                     {st === 'mastered'
-                                      ? 'Đã vững'
+                                      ? 'Đã hoàn thành'
                                       : st === 'learning'
                                         ? 'Đang học'
-                                        : st === 'remedial'
-                                          ? 'Cần ôn'
                                           : st === 'locked'
                                             ? 'Khóa tiên quyết'
-                                            : 'Sẵn sàng học'}
+                                            : st === 'unavailable' ? 'Chưa khả dụng' : 'Sẵn sàng học'}
+                                    {info.dueDate && ` · Hạn ${formatPathDueDate(info.dueDate)}`}
                                     {duration != null ? ` · ~${String(duration)} phút` : ''}
                                   </div>
                                 </div>
 
-                                {st === 'locked' ? (
+                                {!canOpenStep(st) ? (
                                   <span style={{ fontSize: 11, fontWeight: 600, color: '#b45309', textAlign: 'right' }}>
                                     {info.lockReason ?? 'Cần hoàn thành khái niệm tiên quyết trước'}
                                   </span>
@@ -1371,15 +1142,11 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
       {/* Slide-In Right Detail Drawer */}
       {selectedNode && (() => {
         const lInfo = learningStateMap.get(selectedNode.id);
-        const isLocked = lInfo?.state === 'locked';
-        const stepSeq = Number(selectedProps.step_seq ?? 0);
+        const isLocked = !canOpenStep(lInfo?.state);
+        const stepSeq = lInfo?.sequence ?? 0;
         const contentCnt = Number(selectedProps.approved_content_count ?? 0);
         const quizCnt = Number(selectedProps.published_quiz_count ?? 0);
         const durationMin = Number(selectedProps.duration_min ?? selectedProps.durationMin ?? 0);
-        const blockingNodes = (lInfo?.blockingIds ?? [])
-          .map((bid) => studyNodes.find((n) => n.id === bid))
-          .filter((n): n is KnowledgeGraphNode => Boolean(n));
-
         return (
           <aside className="sj-drawer" aria-label="Chi tiết khái niệm">
             <div className="kg-panel-head">
@@ -1397,7 +1164,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                     color: styleOf(selectedNode.type).text,
                   }}
                 >
-                  {chapterInfoOf(selectedNode).label}
+                  {extractChapterMeta(selectedNode).name}
                 </span>
               </div>
               <button type="button" className="kg-btn sm" onClick={() => setSelectedNodeId(null)} aria-label="Đóng chi tiết">
@@ -1413,6 +1180,7 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
               <span className="pill-badge">{contentCnt} bài học</span>
               <span className="pill-badge">{quizCnt} bài kiểm tra</span>
+              {lInfo?.dueDate && <span className="pill-badge">Hạn dự kiến {formatPathDueDate(lInfo.dueDate)}</span>}
               {durationMin > 0 && <span className="pill-badge">~{durationMin} phút</span>}
             </div>
 
@@ -1429,21 +1197,6 @@ export function StudentJourneyViews({ courseId, data, mode, onOpenLearn, onFocus
                   <Lock size={13} />
                   <span>{lInfo?.lockReason ?? 'Cần hoàn thành khái niệm tiên quyết trước.'}</span>
                 </div>
-                {blockingNodes.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                    {blockingNodes.map((bn) => (
-                      <button
-                        key={bn.id}
-                        type="button"
-                        className="btn btn-outline sm"
-                        style={{ fontSize: 11, background: '#fff' }}
-                        onClick={() => jumpToNode(bn)}
-                      >
-                        Mở khóa bằng: {bn.name} →
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
 

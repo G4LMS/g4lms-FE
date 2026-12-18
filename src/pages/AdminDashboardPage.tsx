@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { AppHeader } from '../features/layout/AppHeader';
 import ProfileSettings from '../features/profile/ProfileSettings';
@@ -15,7 +15,13 @@ type ManagedRole = Exclude<Role, 'admin'> | 'admin';
 type AdminSectionTab = 'overview' | 'courses' | 'announcements' | 'profile';
 
 export default function AdminDashboardPage() {
-  const [activeTab, setActiveTab] = useState<AdminSectionTab>('overview');
+  const [params, setParams] = useSearchParams();
+  const requestedTab = params.get('tab');
+  const activeTab: AdminSectionTab = requestedTab === 'courses' || requestedTab === 'announcements' || requestedTab === 'profile'
+    ? requestedTab : 'overview';
+  const setActiveTab = (tab: AdminSectionTab) => setParams(tab === 'overview' ? {} : { tab });
+  const [loadingOverview, setLoadingOverview] = useState(true);
+  const [overviewError, setOverviewError] = useState('');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [courses, setCourses] = useState<AdminCourseRecord[]>([]);
   const [announcements, setAnnouncements] = useState<AdminAnnouncementRecord[]>([]);
@@ -50,18 +56,23 @@ export default function AdminDashboardPage() {
   const [annStatus, setAnnStatus] = useState<'draft' | 'published'>('published');
 
   const loadAll = useCallback(async () => {
-    try {
-      const [statsData, coursesData, announcementsData] = await Promise.all([
-        api.getAdminStats(),
-        api.getAdminCourses(),
-        api.getAdminAnnouncements(),
-      ]);
-      setStats(statsData);
-      setCourses(coursesData);
-      setAnnouncements(announcementsData);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu quản trị.');
-    }
+    setLoadingOverview(true);
+    const [statsResult, coursesResult, announcementsResult] = await Promise.allSettled([
+      api.getAdminStats(),
+      api.getAdminCourses(),
+      api.getAdminAnnouncements(),
+    ]);
+    if (statsResult.status === 'fulfilled') setStats(statsResult.value);
+    if (coursesResult.status === 'fulfilled') setCourses(coursesResult.value);
+    if (announcementsResult.status === 'fulfilled') setAnnouncements(announcementsResult.value);
+    const failures = [
+      ['thống kê', statsResult],
+      ['học phần', coursesResult],
+      ['thông báo', announcementsResult],
+    ] as const;
+    setOverviewError(failures.flatMap(([label, result]) => result.status === 'rejected'
+      ? [`Không thể tải ${label}: ${result.reason instanceof Error ? result.reason.message : 'Yêu cầu thất bại.'}`] : []).join(' '));
+    setLoadingOverview(false);
   }, []);
 
   useEffect(() => {
@@ -273,19 +284,19 @@ export default function AdminDashboardPage() {
         <section className="attendance-summary" style={{ marginBottom: 18 }}>
           <div>
             <span>Tổng Sinh viên</span>
-            <strong>{stats?.students ?? 0}</strong>
+            <strong>{stats?.students ?? '—'}</strong>
           </div>
           <div>
             <span>Giảng viên</span>
-            <strong>{stats?.teachers ?? 0}</strong>
+            <strong>{stats?.teachers ?? '—'}</strong>
           </div>
           <div>
             <span>Khóa học</span>
-            <strong>{stats?.courses ?? courses.length}</strong>
+            <strong>{stats?.courses ?? '—'}</strong>
           </div>
           <div>
             <span>Lượt ghi danh</span>
-            <strong>{stats?.enrollments ?? 0}</strong>
+            <strong>{stats?.enrollments ?? '—'}</strong>
           </div>
         </section>
 
@@ -305,6 +316,11 @@ export default function AdminDashboardPage() {
           </button>
         </div>
 
+        {activeTab !== 'profile' && loadingOverview && <p role="status">Đang tải dữ liệu quản trị…</p>}
+        {activeTab !== 'profile' && overviewError && <div>
+          <p className="form-error" role="alert">{overviewError}</p>
+          <button type="button" className="btn btn-outline" disabled={loadingOverview} onClick={() => void loadAll()}>Thử lại</button>
+        </div>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {message && <p className="admin-success" role="status">{message}</p>}
 

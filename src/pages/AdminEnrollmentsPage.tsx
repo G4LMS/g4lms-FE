@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { AppHeader } from '../features/layout/AppHeader';
 import type { AdminCourseOption, AdminEnrollment, AdminStudentOption } from '../types';
@@ -73,6 +74,7 @@ export default function AdminEnrollmentsPage() {
           <div>
             <span className="profile-kicker">Quản trị</span>
             <h1 className="page-title">Ghi danh khóa học</h1>
+            <Link to="/admin/section-enrollments">Ghi danh theo lớp học phần</Link>
             <p className="muted">Chỉ quản trị viên có thể thêm hoặc hủy ghi danh.</p>
           </div>
         </div>

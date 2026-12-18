@@ -48,18 +48,19 @@ export default function LMSHeaderActions() {
   const { user, signOut } = useAuth();
   const { language, setLanguage } = useLanguage();
   const nav = useNavigate();
+  const role = user?.role;
+  const isLmsRole = role === 'student' || role === 'teacher';
+  const profilePath = role === 'faculty' ? '/faculty/profile' : role === 'admin' ? '/admin?tab=profile' : `/profile/${role}`;
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [notificationItems, setNotificationItems] = useState<NotificationRecord[]>([]);
   const [notificationError, setNotificationError] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const { data: notificationData, error: notificationsError } = useAsync(
-    () => user?.role === 'admin' ? Promise.resolve([]) : api.getNotifications(),
-    [user?.role],
+    () => isLmsRole ? api.getNotifications() : Promise.resolve([]),
+    [isLmsRole, user?.id],
   );
   const { data: courses, error: coursesError } = useAsync(
-    async () => user?.role === 'teacher'
-      ? await api.getTeacherCourses()
-      : user?.role === 'admin' ? [] : await api.getStudentCourses(),
+    () => role === 'teacher' ? api.getTeacherCourses() : Promise.resolve([]),
     [user?.role],
   );
   const notifications = notificationItems;
@@ -125,7 +126,7 @@ export default function LMSHeaderActions() {
 
   return (
     <div ref={containerRef} className="header-actions">
-      {user?.role !== 'admin' && <div className="header-action-menu">
+      {isLmsRole && <div className="header-action-menu">
         <button
           type="button"
           className={`icon-btn header-action-button ${openMenu === 'notifications' ? 'active' : ''}`}
@@ -174,8 +175,8 @@ export default function LMSHeaderActions() {
           <div className="header-popover header-user-popover">
             <div className="header-user-summary">
               <strong>{language === 'vi'
-                ? (user?.role === 'teacher' ? 'Tài khoản giảng viên' : user?.role === 'admin' ? 'Tài khoản quản trị' : 'Tài khoản sinh viên')
-                : (user?.role === 'teacher' ? 'Teacher account' : user?.role === 'admin' ? 'Administrator account' : 'Student account')}</strong>
+                ? (user?.role === 'teacher' ? 'Tài khoản giảng viên' : user?.role === 'admin' ? 'Tài khoản quản trị' : role === 'faculty' ? 'Tài khoản Cán bộ Khoa' : 'Tài khoản sinh viên')
+                : (user?.role === 'teacher' ? 'Teacher account' : user?.role === 'admin' ? 'Administrator account' : role === 'faculty' ? 'Faculty account' : 'Student account')}</strong>
               <span>{user?.name}</span>
             </div>
             {coursesError && <p className="form-error" role="alert">{coursesError.message}</p>}
@@ -183,12 +184,12 @@ export default function LMSHeaderActions() {
               icon={<User size={14} />}
               onClick={() => {
                 setOpenMenu(null);
-                nav(user?.role === 'teacher' ? '/profile/teacher' : user?.role === 'admin' ? '/admin' : '/profile/student');
+                nav(profilePath);
               }}
             >
-              {language === 'vi' ? (user?.role === 'admin' ? 'Quản lý hệ thống' : 'Hồ sơ') : (user?.role === 'admin' ? 'System management' : 'Profile')}
+              {language === 'vi' ? 'Hồ sơ' : 'Profile'}
             </MenuLink>
-            {user?.role !== 'admin' && (
+            {isLmsRole && (
               <>
                 <MenuLink icon={<GraduationCap size={14} />} onClick={openGrades}>{language === 'vi' ? 'Điểm' : 'Grades'}</MenuLink>
                 {user?.role === 'student' && (

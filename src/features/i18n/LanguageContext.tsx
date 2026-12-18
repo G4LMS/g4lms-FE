@@ -18,7 +18,7 @@ const STORAGE_KEY = 'g4lms.language';
 
 const translations: Record<Language, Record<string, string>> = {
   vi: {
-    home: 'Trang chủ', dashboard: 'Bảng điều khiển', courses: 'Các khoá học của tôi',
+    home: 'Trang chủ', messages: 'Tin nhắn', dashboard: 'Bảng điều khiển', courses: 'Các khoá học của tôi',
     welcome: 'Trang chủ', recentCourses: 'Khóa học truy cập gần đây', recentCoursesEmpty: 'Chưa có môn học nào được mở gần đây.',
     upcoming: 'Hạn nộp sắp tới', upcomingEmpty: 'Không có bài tập hay khảo sát nào cần hoàn thành.',
     thisWeek: 'Lịch tuần này', thisWeekText: 'Xem toàn bộ lịch trình học kỳ trong trang Cá nhân.',
@@ -32,7 +32,7 @@ const translations: Record<Language, Record<string, string>> = {
     createCourse: 'Tạo khóa học', login: 'Đăng nhập', student: 'Học viên', teacher: 'Giảng viên',
   },
   en: {
-    home: 'Home', dashboard: 'Dashboard', courses: 'My courses',
+    home: 'Home', messages: 'Messages', dashboard: 'Dashboard', courses: 'My courses',
     welcome: 'Home', recentCourses: 'Recently accessed courses', recentCoursesEmpty: 'No courses have been opened recently.',
     upcoming: 'Upcoming deadlines', upcomingEmpty: 'No assignments or surveys need to be completed.',
     thisWeek: 'This week', thisWeekText: 'View the full academic schedule in your personal page.',

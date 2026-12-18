@@ -25,6 +25,16 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Mock data (keep local only)
-mockdata/
+# Keep local demo data private. Allow shared mock support and test fixtures.
+/mockdata/*
+!/mockdata/MockVideoModal.tsx
+!/mockdata/viteFixturePlugin.ts
+!/mockdata/accounts.ts
+!/mockdata/academicFixtures.ts
+!/mockdata/academicService.ts
+!/mockdata/browser-smoke.cjs
+!/mockdata/test-fixtures/
+/mockdata/test-fixtures/*
+!/mockdata/test-fixtures/chapterDisposition.mjs
+!/mockdata/test-fixtures/studentLearningPath.mjs
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock3 } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -15,6 +15,12 @@ function formatTime(seconds: number) {
 
 export default function StudentQuizPage() {
   const { courseId = '', quizId = '' } = useParams();
+  const [params] = useSearchParams();
+  return <QuizSession key={JSON.stringify([courseId, quizId, params.get('nodeId')])} />;
+}
+
+function QuizSession() {
+  const { courseId = '', quizId = '' } = useParams();
   const [searchParams] = useSearchParams();
   const nodeId = searchParams.get('nodeId') ?? undefined;
   const { language } = useLanguage();
@@ -30,17 +36,23 @@ export default function StudentQuizPage() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const autoSubmitted = useRef(false);
+  const inFlight = useRef(false);
+  const deadline = attempt?.expiresAt ? Date.parse(attempt.expiresAt) : null;
+  const questions = attempt?.questions ?? (nodeId ? [] : (quiz?.questions ?? []));
+  const unanswered = questions.filter((question) => !answers[question.id]).length;
 
   useEffect(() => {
-    if (!attempt || result) return;
-    const update = () => setRemaining(Math.max(0, Math.ceil((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000)));
+    if (deadline == null || !Number.isFinite(deadline) || result) return;
+    const update = () => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     update();
     const timer = window.setInterval(update, 1000);
     return () => window.clearInterval(timer);
-  }, [attempt, result]);
+  }, [deadline, result]);
 
-  const submit = async () => {
-    if (!attempt || busy || result) return;
+  const submit = useCallback(async (automatic = false) => {
+    if (!attempt || inFlight.current || result || !questions.length) return;
+    if (!automatic && unanswered && !window.confirm(`Còn ${unanswered} câu chưa trả lời. Nộp bài?`)) return;
+    inFlight.current = true;
     setBusy(true);
     setActionError('');
     try {
@@ -49,43 +61,37 @@ export default function StudentQuizPage() {
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Không thể nộp bài kiểm tra.');
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
-  };
+  }, [attempt, result, questions.length, unanswered, courseId, quizId, answers, nodeId]);
 
   useEffect(() => {
-    if (remaining === 0 && attempt && Date.now() >= new Date(attempt.expiresAt).getTime()
-      && !result && !busy && !autoSubmitted.current) {
+    if (remaining === 0 && deadline != null && Date.now() >= deadline
+      && !result && !busy && questions.length > 0 && !autoSubmitted.current) {
       autoSubmitted.current = true;
-      void submit();
+      void submit(true);
     }
-  }, [remaining, attempt, result, busy]);
-
-  const fromNode = Boolean(nodeId);
+  }, [remaining, deadline, result, busy, questions.length, submit]);
 
   const start = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setActionError('');
     try {
-      const started = await api.startQuizAttempt(courseId, quizId, fromNode);
+      const started = await api.startQuizAttempt(courseId, quizId);
       setAttempt(started);
-      setRemaining(Math.max(0, Math.ceil((new Date(started.expiresAt).getTime() - Date.now()) / 1000)));
+      setRemaining(started.expiresAt ? Math.max(0, Math.ceil((Date.parse(started.expiresAt) - Date.now()) / 1000)) : 0);
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Không thể bắt đầu bài kiểm tra.');
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
 
-  const canStart = !!quiz && quiz.status === 'published' && (fromNode || quiz.attemptsUsed < quiz.attemptsAllowed);
-
-  const retry = async () => {
-    setResult(null);
-    setAttempt(null);
-    setAnswers({});
-    autoSubmitted.current = false;
-    await start();
-  };
+  const canStart = !!quiz && quiz.status === 'published' && quiz.attemptsUsed < quiz.attemptsAllowed;
 
   return (
     <div className="page">
@@ -105,7 +111,7 @@ export default function StudentQuizPage() {
                 <span>{quiz.questions.length} {isVi ? 'câu hỏi' : 'questions'}</span>
                 <span>
                   {isVi ? 'Số lần làm' : 'Attempts'}:{' '}
-                  {fromNode ? (isVi ? 'Không giới hạn' : 'Unlimited') : `${quiz.attemptsUsed}/${quiz.attemptsAllowed}`}
+                  {quiz.attemptsUsed}/{quiz.attemptsAllowed}
                 </span>
               </div>
             </header>
@@ -120,13 +126,16 @@ export default function StudentQuizPage() {
               </section>
             )}
 
-            {attempt && !result && (
+            {attempt && !result && questions.length === 0 && (
+              <p className="form-error" role="alert">Máy chủ chưa cung cấp bộ câu hỏi cho lượt làm này.</p>
+            )}
+            {attempt && !result && questions.length > 0 && (
               <>
-                <div className={`quiz-timer ${remaining < 60 ? 'urgent' : ''}`} aria-live="polite">
+                {deadline != null && Number.isFinite(deadline) && <div className={`quiz-timer ${remaining < 60 ? 'urgent' : ''}`} aria-live="polite">
                   <Clock3 size={16} />{isVi ? 'Thời gian còn lại' : 'Time remaining'} <strong>{formatTime(remaining)}</strong>
-                </div>
+                </div>}
                 <div className="quiz-question-list">
-                  {quiz.questions.map((question, index) => (
+                  {questions.map((question, index) => (
                     <fieldset className="quiz-question" key={question.id}>
                       <legend>{isVi ? `Câu ${index + 1}` : `Question ${index + 1}`}: {question.prompt}</legend>
                       {question.options.map((option) => (
@@ -145,7 +154,7 @@ export default function StudentQuizPage() {
                   ))}
                 </div>
                 <div className="quiz-submit-row">
-                  <span>{Object.keys(answers).length}/{quiz.questions.length} {isVi ? 'câu đã trả lời' : 'answered'}</span>
+                  <span>{questions.length - unanswered}/{questions.length} {isVi ? 'câu đã trả lời' : 'answered'}</span>
                   <button className="btn btn-primary" onClick={() => void submit()} disabled={busy}>
                     {isVi ? 'Nộp bài kiểm tra' : 'Submit quiz'}
                   </button>
@@ -159,46 +168,17 @@ export default function StudentQuizPage() {
                 <h2>{isVi ? 'Đã nộp bài' : 'Quiz submitted'}</h2>
                 <strong>{result.score?.toLocaleString(isVi ? 'vi-VN' : 'en-US')} / {result.maxScore}</strong>
                 <p>{result.correctCount}/{result.totalQuestions} {isVi ? 'câu trả lời đúng' : 'correct answers'}</p>
-                {(() => {
-                  const passThreshold = result.passScorePct ?? quiz.passScorePct ?? 70;
-                  const ratioPct = result.totalQuestions > 0 ? ((result.correctCount ?? 0) / result.totalQuestions) * 100 : 0;
-                  const didPass = result.passed ?? (ratioPct >= passThreshold);
-                  return (
-                    <>
-                      {didPass ? (
-                        <p style={{ color: '#15803d', fontWeight: 600 }}>
-                          {isVi
-                            ? `Đạt yêu cầu (≥ ${passThreshold}%) — Bài học đã hoàn thành và mở khóa bài tiếp theo!`
-                            : `Passed (≥ ${passThreshold}%) — Next lesson unlocked!`}
-                        </p>
-                      ) : (
-                        <p style={{ color: '#b45309' }}>
-                          {isVi
-                            ? `Chưa đạt ${passThreshold}% để mở khóa bài học tiếp theo. Bạn có thể ôn lại và làm lại bài.`
-                            : `Score below ${passThreshold}%. Review and try again to unlock the next lesson.`}
-                        </p>
-                      )}
-                      <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 10 }}>
-                        {nodeId && (
-                          <Link className="btn btn-outline sm" to={`/courses/${courseId}/learn/${encodeURIComponent(nodeId)}`}>
-                            {isVi ? 'Quay lại bài học' : 'Back to lesson'}
-                          </Link>
-                        )}
-                        {didPass ? (
-                          <Link className="btn btn-primary sm" to={`/courses/${courseId}/graph`}>
-                            {isVi ? 'Xem lộ trình & bài tiếp theo' : 'View path & next lesson'}
-                          </Link>
-                        ) : (
-                          canStart && (
-                            <button type="button" className="btn btn-primary sm" disabled={busy} onClick={() => void retry()}>
-                              {isVi ? 'Làm lại quiz' : 'Retake quiz'}
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </>
-                  );
-                })()}
+                {result.passed == null
+                  ? <p>Máy chủ chưa xác nhận trạng thái đạt ngưỡng.</p>
+                  : <p>{result.passed ? 'Đạt yêu cầu' : 'Chưa đạt yêu cầu'}{result.passScorePct != null && ` · Ngưỡng ${result.passScorePct}%`}</p>}
+                {result.feedback?.map((item) => {
+                  const number = questions.findIndex((question) => question.id === item.questionId) + 1;
+                  return <p key={item.questionId}>{number ? `Câu ${number}: ` : ''}{item.explanation}</p>;
+                })}
+                <div className="quiz-submit-row">
+                  {nodeId && <Link className="btn btn-outline sm" to={`/courses/${courseId}/learn/${encodeURIComponent(nodeId)}`}>Quay lại bài học</Link>}
+                  <Link className="btn btn-primary sm" to={`/courses/${courseId}/graph`}>Xem lộ trình cập nhật</Link>
+                </div>
               </section>
             )}
           </>

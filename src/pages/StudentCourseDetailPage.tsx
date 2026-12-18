@@ -2,15 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Award, Bell, BookOpen, CalendarCheck, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, Edit3, HelpCircle, Lock, Search, Sigma, Users } from 'lucide-react';
 import { api } from '../api/client';
+import { StudentOnboardingPanel } from '../features/courses/StudentOnboardingPanel';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
-import type { KnowledgeGraphEdge, KnowledgeGraphNode } from '../types';
+import type { KnowledgeGraphNode } from '../types';
+import { buildLearningPath, canOpenStep, formatPathDueDate } from '../features/graph/studentLearningPath';
 
 
 type DetailTab = 'content' | 'grades';
 type ChapterConceptFilter = 'all' | 'available' | 'mastered' | 'locked';
-type StudentConceptStatus = 'mastered' | 'learning' | 'unlearned' | 'locked';
 
 function formatChapterTitle(weekNum: number, raw?: unknown): string {
   const rawTitle = typeof raw === 'string' && raw.trim() ? raw.trim() : '';
@@ -26,55 +27,17 @@ function formatChapterTitle(weekNum: number, raw?: unknown): string {
   return `Chương ${weekNum}: ${rawTitle}`;
 }
 
-function topoSortChapterNodes(nodes: KnowledgeGraphNode[], edges: KnowledgeGraphEdge[]): KnowledgeGraphNode[] {
-  const ids = new Set(nodes.map((n) => n.id));
-  const inDeg = new Map<string, number>();
-  const adj = new Map<string, string[]>();
-  for (const n of nodes) {
-    inDeg.set(n.id, 0);
-    adj.set(n.id, []);
-  }
-  for (const e of edges) {
-    if (e.type === 'PREREQUISITE' && ids.has(e.source) && ids.has(e.target) && e.source !== e.target) {
-      adj.get(e.source)!.push(e.target);
-      inDeg.set(e.target, (inDeg.get(e.target) ?? 0) + 1);
-    }
-  }
-  const topoRank = new Map<string, number>();
-  const ready = nodes.filter((n) => (inDeg.get(n.id) ?? 0) === 0);
-  let rank = 0;
-  while (ready.length > 0) {
-    ready.sort((a, b) => a.name.localeCompare(b.name));
-    const cur = ready.shift()!;
-    topoRank.set(cur.id, rank++);
-    for (const nxt of adj.get(cur.id) ?? []) {
-      const nextDeg = (inDeg.get(nxt) ?? 0) - 1;
-      inDeg.set(nxt, nextDeg);
-      if (nextDeg === 0) {
-        const nxtNode = nodes.find((x) => x.id === nxt);
-        if (nxtNode) ready.push(nxtNode);
-      }
-    }
-  }
-  return [...nodes].sort((a, b) => {
-    const seqA = Number((a.properties ?? {}).step_seq);
-    const seqB = Number((b.properties ?? {}).step_seq);
-    const hasSeqA = Number.isFinite(seqA) && seqA > 0;
-    const hasSeqB = Number.isFinite(seqB) && seqB > 0;
-    if (hasSeqA && hasSeqB && seqA !== seqB) return seqA - seqB;
-    if (hasSeqA !== hasSeqB) return hasSeqA ? -1 : 1;
-    const ra = topoRank.get(a.id) ?? 999999;
-    const rb = topoRank.get(b.id) ?? 999999;
-    if (ra !== rb) return ra - rb;
-    return a.name.localeCompare(b.name);
-  });
+export default function StudentCourseDetailPage({ tab }: { tab: DetailTab }) {
+  const { courseId } = useParams();
+  return <StudentCourseDetail key={courseId} tab={tab} />;
 }
 
-export default function StudentCourseDetailPage() {
-  const { courseId = '', tab = 'content' } = useParams();
+function StudentCourseDetail({ tab }: { tab: DetailTab }) {
+  const { courseId = '' } = useParams();
   const navigate = useNavigate();
   const { language } = useLanguage();
   const [openChapters, setOpenChapters] = useState<Record<string, boolean>>({});
+  const [retry, setRetry] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ChapterConceptFilter>('all');
   const [gradeChapterFilter, setGradeChapterFilter] = useState<'all' | number>('all');
@@ -84,7 +47,9 @@ export default function StudentCourseDetailPage() {
   const { data: gradeData, loading: gradesLoading, error: gradesError } =
     useAsync(() => api.getStudentGrades(courseId), [courseId]);
   const { data: knowledgeGraph, loading: kgLoading, error: kgError } =
-    useAsync(() => (courseId ? api.getKnowledgeGraph(courseId) : Promise.resolve(null)), [courseId]);
+    useAsync(() => (courseId ? api.getKnowledgeGraph(courseId) : Promise.resolve(null)), [courseId, retry]);
+  const { data: learningPath, loading: pathLoading, error: pathError } =
+    useAsync(() => api.getStudentLearningPath(courseId), [courseId, retry]);
 
   const conceptNodes = useMemo(
     () => (knowledgeGraph?.nodes ?? []).filter((n) => n.type === 'Concept'),
@@ -96,7 +61,8 @@ export default function StudentCourseDetailPage() {
     const byWeek = new Map<number, { key: string; week: number; title: string; nodes: KnowledgeGraphNode[] }>();
     for (const n of conceptNodes) {
       const p = (n.properties ?? {}) as Record<string, unknown>;
-      const wk = Number(p.chapter_number ?? p.week ?? p.default_week ?? 1) || 1;
+      const wk = Number(p.chapter_number);
+      if (!Number.isInteger(wk) || wk < 1) continue;
       const label = formatChapterTitle(wk, p.chapter_title ?? p.chapterTitle);
       const existing = byWeek.get(wk);
       if (existing) {
@@ -108,115 +74,50 @@ export default function StudentCourseDetailPage() {
         byWeek.set(wk, { key: `kg-ch-${wk}`, week: wk, title: label, nodes: [n] });
       }
     }
-    const edges = knowledgeGraph?.edges ?? [];
-    return Array.from(byWeek.values())
-      .sort((a, b) => a.week - b.week)
-      .map((ch) => ({
-        ...ch,
-        nodes: topoSortChapterNodes(ch.nodes, edges),
-      }));
-  }, [conceptNodes, knowledgeGraph]);
+    return Array.from(byWeek.values()).sort((a, b) => a.week - b.week);
+  }, [conceptNodes]);
 
-  const learningStateMap = useMemo(() => {
-    const map = new Map<string, { state: StudentConceptStatus; lockReason?: string }>();
-    const prereqSources = new Map<string, string[]>();
-    const nameById = new Map((knowledgeGraph?.nodes ?? []).map((n) => [n.id, n.name]));
-    for (const e of knowledgeGraph?.edges ?? []) {
-      if (e.type === 'PREREQUISITE' && (e.properties ?? {}).strength !== 'soft') {
-        const arr = prereqSources.get(e.target) ?? [];
-        arr.push(e.source);
-        prereqSources.set(e.target, arr);
-      }
-    }
-    let hasLearning = false;
-    for (const node of conceptNodes) {
-      const p = (node.properties ?? {}) as Record<string, unknown>;
-      const ls = String(p.learning_state ?? p.learningState ?? '');
-      const masteryVal = typeof p.mastery === 'number' ? p.mastery : null;
-      if (ls === 'mastered' || (masteryVal !== null && masteryVal >= 70)) {
-        map.set(node.id, { state: 'mastered' });
-      } else if (ls === 'learning') {
-        hasLearning = true;
-        map.set(node.id, { state: 'learning' });
-      } else if (ls === 'locked') {
-        map.set(node.id, { state: 'locked' });
-      } else {
-        map.set(node.id, { state: 'unlearned' });
-      }
-    }
-    for (const node of conceptNodes) {
-      const cur = map.get(node.id);
-      if (!cur || cur.state === 'mastered' || cur.state === 'learning') continue;
-      const reqs = prereqSources.get(node.id) ?? [];
-      const missing = reqs.find((srcId) => map.get(srcId)?.state !== 'mastered');
-      if (missing) {
-        map.set(node.id, {
-          state: 'locked',
-          lockReason: `Cần hoàn thành: ${nameById.get(missing) ?? missing}`,
-        });
-      } else if (cur.state === 'locked') {
-        map.set(node.id, { state: 'locked', lockReason: 'Cần hoàn thành khái niệm tiên quyết trước' });
-      }
-    }
-    const orderedNodes = conceptChapters.flatMap((c) => c.nodes);
-    if (!hasLearning && orderedNodes.length > 0) {
-      const firstOpen =
-        orderedNodes.find((n) => map.get(n.id)?.state === 'unlearned') ??
-        orderedNodes.find((n) => map.get(n.id)?.state !== 'locked') ??
-        null;
-      if (firstOpen && map.get(firstOpen.id)?.state !== 'locked') {
-        map.set(firstOpen.id, { state: 'learning' });
-      }
-    }
-    return map;
-  }, [conceptNodes, conceptChapters, knowledgeGraph]);
+  const { groups: learningWeeks, states: learningStateMap, nextNode } = useMemo(
+    () => buildLearningPath(learningPath?.steps ?? [], conceptNodes),
+    [learningPath, conceptNodes],
+  );
 
   const summaryStats = useMemo(() => {
-    const ordered = conceptChapters.flatMap((c) => c.nodes);
-    const total = ordered.length;
-    const mastered = ordered.filter((n) => learningStateMap.get(n.id)?.state === 'mastered').length;
+    const total = learningStateMap.size;
+    const mastered = [...learningStateMap.values()].filter(({ state }) => state === 'mastered').length;
     const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
-    const nextNode =
-      ordered.find((n) => learningStateMap.get(n.id)?.state === 'learning') ??
-      ordered.find((n) => {
-        const st = learningStateMap.get(n.id)?.state;
-        return st !== 'mastered' && st !== 'locked';
-      }) ??
-      null;
-    const activeChapterKey = nextNode
-      ? (conceptChapters.find((ch) => ch.nodes.some((n) => n.id === nextNode.id))?.key ?? conceptChapters[0]?.key)
-      : conceptChapters[0]?.key;
+    const activeChapterKey = learningWeeks.find((week) => week.nodes.includes(nextNode!))?.key;
     return { total, mastered, pct, nextNode, activeChapterKey };
-  }, [conceptChapters, learningStateMap]);
+  }, [learningWeeks, learningStateMap, nextNode]);
 
   useEffect(() => {
-    if (!conceptChapters.length) return;
+    if (!learningWeeks.length) return;
     setOpenChapters((prev) => {
       if (Object.keys(prev).length > 0) return prev;
-      const defaultKey = summaryStats.activeChapterKey ?? conceptChapters[0]?.key;
+      const defaultKey = summaryStats.activeChapterKey ?? learningWeeks[0]?.key;
       return defaultKey ? { [defaultKey]: true } : {};
     });
-  }, [conceptChapters, summaryStats.activeChapterKey]);
+  }, [learningWeeks, summaryStats.activeChapterKey]);
 
   const filteredChapters = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return conceptChapters
+    return learningWeeks
       .map((ch) => {
         const masteredCount = ch.nodes.filter((n) => learningStateMap.get(n.id)?.state === 'mastered').length;
         const nodes = ch.nodes.filter((node) => {
           const st = learningStateMap.get(node.id)?.state ?? 'unlearned';
           if (statusFilter === 'mastered' && st !== 'mastered') return false;
           if (statusFilter === 'locked' && st !== 'locked') return false;
-          if (statusFilter === 'available' && (st === 'mastered' || st === 'locked')) return false;
+          if (statusFilter === 'available' && (st === 'mastered' || !canOpenStep(st))) return false;
           if (!q) return true;
-          return `${node.name} ${node.description ?? ''} ${ch.title}`.toLowerCase().includes(q);
+          return `${node.name} ${node.description ?? ''} ${ch.label}`.toLowerCase().includes(q);
         });
         return { ...ch, masteredCount, totalCount: ch.nodes.length, nodes };
       })
       .filter((ch) => ch.nodes.length > 0);
-  }, [conceptChapters, learningStateMap, searchQuery, statusFilter]);
+  }, [learningWeeks, learningStateMap, searchQuery, statusFilter]);
 
-  const grades = gradeData ?? [];
+  const grades = useMemo(() => gradeData ?? [], [gradeData]);
   const courseName = courseData?.find((course) => course.id === courseId)?.title ?? courseId;
 
   const quizGrades = useMemo(() => grades.filter((item) => item.category === 'quiz'), [grades]);
@@ -304,7 +205,7 @@ export default function StudentCourseDetailPage() {
   }, [conceptChapters, learningStateMap, quizGrades, gradeChapterFilter]);
 
   const tabs: { id: DetailTab | 'graph'; label: string }[] = [
-    { id: 'graph', label: isVi ? 'Lộ trình kiến nghị' : 'Recommended path' },
+    { id: 'graph', label: isVi ? 'Lộ trình theo tuần' : 'Weekly learning path' },
     { id: 'content', label: isVi ? 'Nội dung' : 'Content' },
     { id: 'grades', label: isVi ? 'Điểm số' : 'Grades' },
   ];
@@ -332,24 +233,31 @@ export default function StudentCourseDetailPage() {
 
         {tab === 'content' && (
           <div className="course-detail-sections">
+            <StudentOnboardingPanel courseId={courseId} />
             <section className="course-activity-section" aria-labelledby="course-activity-heading">
               <h2 id="course-activity-heading">{isVi ? 'Hoạt động môn học' : 'Course activities'}</h2>
               <div className="course-activity-links">
+                <Link to={`/courses/${courseId}/assignments`}><ClipboardList size={17} />{isVi ? 'Bài tập' : 'Assignments'}<ChevronRight size={15} /></Link>
+                <Link to={`/courses/${courseId}/quizzes`}><ClipboardList size={17} />{isVi ? 'Kiểm tra' : 'Quizzes'}<ChevronRight size={15} /></Link>
                 <Link to={`/courses/${courseId}/announcements`}><Bell size={17} />{isVi ? 'Thông báo' : 'Announcements'}<ChevronRight size={15} /></Link>
                 <Link to={`/courses/${courseId}/attendance`}><CalendarCheck size={17} />{isVi ? 'Điểm danh' : 'Attendance'}<ChevronRight size={15} /></Link>
               </div>
             </section>
 
-            {kgError && <p className="form-error" role="alert">{kgError.message}</p>}
-            {kgLoading && !knowledgeGraph ? (
+            {kgError || pathError ? (
               <div className="course-detail-section">
-                <p className="course-empty-section">{isVi ? 'Đang tải danh sách khái niệm theo chương...' : 'Loading chapter concepts...'}</p>
+                <p className="form-error" role="alert">{(pathError ?? kgError)?.message}</p>
+                <button type="button" className="btn btn-outline" onClick={() => setRetry((value) => value + 1)}>Thử lại</button>
               </div>
-            ) : conceptChapters.length === 0 ? (
+            ) : kgLoading || pathLoading ? (
+              <div className="course-detail-section">
+                <p className="course-empty-section">{isVi ? 'Đang tải lộ trình theo tuần...' : 'Loading weekly learning path...'}</p>
+              </div>
+            ) : learningWeeks.length === 0 ? (
               <div className="course-detail-section">
                 <p className="course-empty-section">
                   {isVi
-                    ? 'Giảng viên chưa xuất bản đồ thị khái niệm cho môn học này.'
+                    ? 'Lớp học phần chưa có bài trong lộ trình.'
                     : 'No published concept graph available for this course yet.'}
                 </p>
               </div>
@@ -358,8 +266,8 @@ export default function StudentCourseDetailPage() {
                 <div className="student-chapter-summary">
                   <div style={{ flex: '1 1 260px' }}>
                     <div style={{ fontSize: 15, fontWeight: 700, color: '#0c4a6e' }}>
-                      {isVi ? 'Nội dung học tập theo Chương' : 'Chapter Study Content'} · {summaryStats.mastered}/{summaryStats.total}{' '}
-                      {isVi ? `khái niệm đã vững (${summaryStats.pct}%)` : `mastered (${summaryStats.pct}%)`}
+                      {isVi ? 'Nội dung học tập theo tuần' : 'Weekly Study Content'} · {summaryStats.mastered}/{summaryStats.total}{' '}
+                      {isVi ? `bài đã hoàn thành (${summaryStats.pct}%)` : `mastered (${summaryStats.pct}%)`}
                     </div>
                     <div className="progress-track" style={{ height: 7, marginTop: 8, maxWidth: 360 }}>
                       <div className="progress-fill" style={{ width: `${summaryStats.pct}%` }} />
@@ -376,7 +284,7 @@ export default function StudentCourseDetailPage() {
                       </button>
                     )}
                     <Link to={`/courses/${courseId}/graph`} className="btn btn-outline sm">
-                      {isVi ? 'Xem Lộ trình kiến nghị' : 'View Recommended Path'} <ArrowRight size={13} />
+                      {isVi ? 'Xem Lộ trình theo tuần' : 'View Weekly Learning Path'} <ArrowRight size={13} />
                     </Link>
                   </div>
                 </div>
@@ -414,7 +322,7 @@ export default function StudentCourseDetailPage() {
                     <button
                       type="button"
                       className="course-collapse-all"
-                      onClick={() => setOpenChapters(Object.fromEntries(conceptChapters.map((c) => [c.key, true])))}
+                      onClick={() => setOpenChapters(Object.fromEntries(learningWeeks.map((c) => [c.key, true])))}
                     >
                       {isVi ? 'Mở tất cả' : 'Expand all'}
                     </button>
@@ -444,7 +352,7 @@ export default function StudentCourseDetailPage() {
                         >
                           <span className="course-section-title">
                             {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                            {ch.title}
+                            {ch.label}
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span className="student-chapter-progress-pill">
@@ -457,16 +365,18 @@ export default function StudentCourseDetailPage() {
                           <div className="course-resource-list" style={{ paddingLeft: 14 }}>
                             {ch.nodes.map((node) => {
                               const p = (node.properties ?? {}) as Record<string, unknown>;
-                              const info = learningStateMap.get(node.id) ?? { state: 'unlearned' as StudentConceptStatus };
+                              const info = learningStateMap.get(node.id)!;
                               const contentCnt = Number(p.approved_content_count ?? 0);
                               const quizCnt = Number(p.published_quiz_count ?? 0);
                               const durationMin = Number(p.duration_min ?? 0);
-                              const stepSeq = Number(p.step_seq ?? 0);
-                              const isLocked = info.state === 'locked';
+                              const stepSeq = info.sequence;
+                              const isLocked = !canOpenStep(info.state);
                               const isDone = info.state === 'mastered';
                               const isLearning = info.state === 'learning';
 
                               const metaParts: string[] = [];
+                              if (typeof p.chapter_title === 'string') metaParts.push(p.chapter_title);
+                              if (info.dueDate) metaParts.push(`Hạn dự kiến: ${formatPathDueDate(info.dueDate)}`);
                               if (contentCnt > 0) metaParts.push(`${contentCnt} bài học`);
                               if (quizCnt > 0) metaParts.push(`${quizCnt} quiz`);
                               if (durationMin > 0) metaParts.push(`~${durationMin}p`);

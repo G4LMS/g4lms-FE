@@ -5,6 +5,7 @@ import { AppHeader } from '../features/layout/AppHeader';
 import type { AdminUser, Role } from '../types';
 
 const roleLabels: Record<Role, string> = {
+  faculty: 'Cán bộ Khoa',
   admin: 'Quản trị viên',
   teacher: 'Giảng viên',
   student: 'Sinh viên',
@@ -145,6 +146,7 @@ export default function AdminUsersPage() {
             <p className="muted">{users.length} tài khoản</p>
           </div>
           <Link className="btn btn-primary" to="/admin">Tạo tài khoản</Link>
+          <Link className="btn btn-outline" to="/admin/permissions">Vai trò Faculty và phạm vi quyền</Link>
         </div>
         <label className="field admin-search">
           <span>Tìm theo tên hoặc email</span>
@@ -168,12 +170,13 @@ export default function AdminUsersPage() {
                 <span>Vai trò</span>
                 <select
                   value={editRole}
-                  disabled={editTarget.role === 'admin'}
+                  disabled={editTarget.role === 'admin' || editTarget.role === 'faculty'}
                   onChange={(e) => setEditRole(e.target.value as Role)}
                 >
                   <option value="student">Sinh viên</option>
                   <option value="teacher">Giảng viên</option>
                   {editTarget.role === 'admin' && <option value="admin">Quản trị viên</option>}
+                  {editTarget.role === 'faculty' && <option value="faculty">Cán bộ Khoa</option>}
                 </select>
               </label>
             </div>

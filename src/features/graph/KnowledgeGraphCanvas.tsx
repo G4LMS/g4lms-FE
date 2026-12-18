@@ -1,3 +1,4 @@
+﻿import { canOpenStep, stepState } from './studentLearningPath';
 import * as d3 from 'd3';
 import {
   CheckCircle2,
@@ -52,7 +53,7 @@ interface SimLink extends d3.SimulationLinkDatum<SimNode> {
 export interface KnowledgeGraphCanvasProps {
   courseId: string;
   data: KnowledgeGraphData;
-  role: 'student' | 'teacher';
+  role: 'student' | 'teacher' | 'viewer';
   editMode: boolean;
   rightOpen: boolean;
   onAddNode?: (input: {
@@ -202,6 +203,7 @@ export function KnowledgeGraphCanvas({
   onFocusInChain,
 }: KnowledgeGraphCanvasProps) {
   const isTeacher = role === 'teacher';
+  const isStudent = role === 'student';
   const showEditControls = isTeacher && editMode;
 
   const model = useMemo(() => buildGraphModel(data), [data]);
@@ -716,7 +718,7 @@ export function KnowledgeGraphCanvas({
       .select<SVGPathElement>('.kg-line')
       .attr('stroke', (d) => edgeStyleOf(d.data.type).color)
       .attr('stroke-width', (d) => edgeStyleOf(d.data.type).w)
-      .attr('stroke-dasharray', (d) => edgeStyleOf(d.data.type).dash || null)
+      .attr('stroke-dasharray', (d) => d.data.type === 'PREREQUISITE' && d.data.props.strength === 'soft' ? '5 4' : edgeStyleOf(d.data.type).dash || null)
       .attr('marker-end', (d) => (edgeStyleOf(d.data.type).arrow ? `url(#kg-ar-${d.data.type})` : null));
 
     eAll
@@ -759,22 +761,19 @@ export function KnowledgeGraphCanvas({
     const isStudentStudyNode = (nodeType: string) =>
       nodeType !== 'Course' && nodeType !== 'Chapter' && nodeType !== 'LO' && nodeType !== 'Content' && nodeType !== 'More';
     const isNodeLearned = (props: Record<string, unknown>) =>
-      props.learning_state === 'mastered' ||
-      props.learningState === 'mastered' ||
-      (typeof props.mastery === 'number' && props.mastery >= 70) ||
-      props.status === 'mastered';
+      stepState(String(props.learning_state ?? '')) === 'mastered';
 
     nAll
       .select<SVGCircleElement>('.kg-body')
       .attr('r', (d) => d.r)
       .attr('fill', (d) => nodeStyleOf(d.data.type).fill)
       .attr('stroke', (d) => {
-        if (!isTeacher && !d.data.isVirtualMore && isStudentStudyNode(d.data.type)) {
+        if (isStudent && !d.data.isVirtualMore && isStudentStudyNode(d.data.type)) {
           return isNodeLearned(d.data.props) ? '#16a34a' : '#d97706';
         }
         return nodeStyleOf(d.data.type).stroke;
       })
-      .attr('stroke-width', (d) => (!isTeacher && !d.data.isVirtualMore && isStudentStudyNode(d.data.type) ? 2.5 : null))
+      .attr('stroke-width', (d) => (isStudent && !d.data.isVirtualMore && isStudentStudyNode(d.data.type) ? 2.5 : null))
       .attr('stroke-dasharray', (d) => (d.data.isVirtualMore ? '4 3' : null));
 
     nAll
@@ -789,14 +788,14 @@ export function KnowledgeGraphCanvas({
       .attr('cx', (d) => -d.r * 0.72)
       .attr('cy', (d) => -d.r * 0.72)
       .style('fill', (d) => {
-        if (!isTeacher && !d.data.isVirtualMore && isStudentStudyNode(d.data.type)) {
+        if (isStudent && !d.data.isVirtualMore && isStudentStudyNode(d.data.type)) {
           return isNodeLearned(d.data.props) ? '#16a34a' : '#f59e0b';
         }
         return null;
       })
       .style('display', (d) => {
         if (d.data.isVirtualMore) return 'none';
-        if (!isTeacher) {
+        if (isStudent) {
           return isStudentStudyNode(d.data.type) ? null : 'none';
         }
         const hiddenChildren = visible.hiddenChildCount.get(d.id) ?? 0;
@@ -1025,7 +1024,7 @@ export function KnowledgeGraphCanvas({
     hasMountedGraphRef.current = true;
     sim.alpha(alpha).restart();
     ticked();
-  }, [visible, model, isTeacher, orderMode, showAll, expanded, relayoutCounter, fitView, toggleExpandNode, loadMoreChildren]);
+  }, [visible, model, isTeacher, isStudent, orderMode, showAll, expanded, relayoutCounter, fitView, toggleExpandNode, loadMoreChildren]);
 
   // Apply selection / search / review dimming without restarting simulation
   useEffect(() => {
@@ -1103,7 +1102,7 @@ export function KnowledgeGraphCanvas({
       .selectAll<SVGGElement, SimLink>('g.kg-edge')
       .classed('kg-dim', (d) => Boolean(es && !es.has(d.id)))
       .classed('kg-edge-sel', (d) => d.id === selectedEdgeId);
-  }, [selectedNodeId, selectedEdgeId, matchIds, focusReview, visible]);
+  }, [selectedNodeId, selectedEdgeId, matchIds, focusReview, visible, isTeacher, teacherFilter, model.edges]);
 
   // Smoothly focus camera when a hidden node was just auto-expanded via search / inspector
   useEffect(() => {
@@ -1595,7 +1594,7 @@ export function KnowledgeGraphCanvas({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <h2 style={{ margin: 0 }}>Bộ lọc &amp; Điều khiển</h2>
-            {!isTeacher && !showEditControls && (
+            {isStudent && !showEditControls && (
               <span className="kg-readonly-pill">
                 <Eye size={12} /> Chỉ xem
               </span>
@@ -1964,13 +1963,14 @@ export function KnowledgeGraphCanvas({
                       Sửa chi tiết
                     </button>
                   )}
-                  {!isTeacher && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && selectedNode.type !== 'LO' && (() => {
+                  {isStudent && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && selectedNode.type !== 'LO' && (() => {
                     const p = selectedNode.props;
-                    const learned =
-                      p.learning_state === 'mastered' ||
-                      p.learningState === 'mastered' ||
-                      (typeof p.mastery === 'number' && p.mastery >= 70) ||
-                      p.status === 'mastered';
+                    const state = stepState(String(p.learning_state ?? ''));
+                    const learned = state === 'mastered';
+                    const label = {
+                      mastered: 'Đã hoàn thành', learning: 'Đang học', unlearned: 'Sẵn sàng',
+                      locked: 'Đang khóa', unavailable: 'Chưa có trạng thái',
+                    }[state];
                     return (
                       <span
                         className="pill-badge"
@@ -1980,16 +1980,16 @@ export function KnowledgeGraphCanvas({
                           borderColor: learned ? '#86efac' : '#fde68a',
                         }}
                       >
-                        {learned ? 'Đã học' : 'Chưa học'}
+                        {label}
                       </span>
                     );
                   })()}
-                  {!isTeacher && onStartLearning && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && (
-                    <button type="button" className="btn btn-primary sm" onClick={() => onStartLearning(selectedNode.id)}>
+                  {isStudent && onStartLearning && selectedNode.type === 'Concept' && (
+                    <button type="button" className="btn btn-primary sm" disabled={!canOpenStep(stepState(String(selectedNode.props.learning_state ?? '')))} onClick={() => onStartLearning(selectedNode.id)}>
                       Học bài này
                     </button>
                   )}
-                  {!isTeacher && onFocusInChain && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && (
+                  {isStudent && onFocusInChain && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && (
                     <button type="button" className="btn btn-outline sm" onClick={() => onFocusInChain(selectedNode.id)}>
                       Xem chuỗi bài học
                     </button>
@@ -2437,7 +2437,7 @@ export function KnowledgeGraphCanvas({
                   </div>
                 )}
 
-                {!isTeacher && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && (() => {
+                {isStudent && selectedNode.type !== 'Course' && selectedNode.type !== 'Chapter' && (() => {
                   const prereqGroup = selectedNodeRelations.find((r) => r.type === 'PREREQUISITE');
                   const before = (prereqGroup?.items ?? []).filter((item) => !item.out);
                   const after = (prereqGroup?.items ?? []).filter((item) => item.out);

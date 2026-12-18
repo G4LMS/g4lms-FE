@@ -140,6 +140,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .login-form > .muted { margin: 5px 0 20px; font-size: 12.5px; }
 .role-tabs { display: grid; grid-template-columns: 1fr 1fr; background: #f1f5f8; border: 1px solid var(--line); border-radius: 10px; padding: 4px; margin-bottom: 18px; }
 .role-tabs.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.role-tabs.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 480px) { .role-tabs.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .role-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none; padding: 8px 6px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--muted); transition: all .15s ease; }
 .role-tabs button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: var(--shadow-xs); }
 .field { display: block; margin-bottom: 14px; }
@@ -156,6 +158,29 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* ---------- course lists ---------- */
 .container { max-width: 1080px; margin: 0 auto; padding: 24px 20px 48px; width: 100%; }
+.faculty-workspace { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); align-items: start; gap: 16px; }
+.faculty-nav { display: grid; gap: 4px; }
+.faculty-nav a { padding: 8px 10px; border-radius: var(--radius); color: var(--ink); }
+.faculty-nav a.active { background: var(--primary-soft); color: var(--primary-dark); font-weight: 600; }
+.academic-workspace { max-width: 1280px; }
+.academic-content { min-width: 0; }
+.academic-aside-title { display: flex; align-items: center; gap: 7px; font-size: 0.95rem; }
+.academic-connection { margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--primary-soft); color: var(--ink); }
+.academic-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; }
+.academic-filters .field { flex: 1 1 160px; max-width: 300px; margin: 0; }
+.academic-shortcuts { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+.academic-shortcuts a { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.academic-table { overflow-x: auto; }
+.academic-table table { min-width: 480px; }
+.academic-form { margin: 14px 0; max-width: 620px; }
+.academic-panel { margin-top: 16px; }
+.academic-content .admin-card { margin: 14px 0; padding: 16px; }
+.academic-content .dashboard-section > h2 { margin-top: 18px; }
+.academic-graph { display: flex; height: min(70vh, 660px); min-height: 440px; border: 1px solid var(--line); margin: 14px 0; }
+@media (max-width: 680px) {
+  .faculty-workspace { grid-template-columns: 1fr; }
+  .faculty-nav { display: flex; flex-wrap: wrap; }
+}
 .page-title { font-size: 23px; color: var(--ink); font-weight: 700; margin-bottom: 16px; padding-left: 0; letter-spacing: -.01em; }
 .course-toolbar { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; align-items: center; }
 .tb-left, .tb-right { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

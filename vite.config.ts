@@ -1,29 +1,12 @@
-import prototypeGraph from './mockdata/prototypeGraph.json';
 import { defineConfig, loadEnv, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
+import { prototypeGraphFixturePlugin } from './mockdata/viteFixturePlugin';
 
-const prototypeGraphPayload = JSON.stringify(prototypeGraph);
-
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command, isPreview }) => {
   const env = loadEnv(mode, '.', 'VITE_');
   const plugins: PluginOption[] = [react()];
-  if (env.VITE_USE_MOCK_API !== 'false') {
-    plugins.push({
-      name: 'prototype-graph-fixture',
-      configureServer(server) {
-        server.middlewares.use('/mockdata/prototypeGraph.json', (_request, response) => {
-          response.setHeader('Content-Type', 'application/json; charset=utf-8');
-          response.end(prototypeGraphPayload);
-        });
-      },
-      generateBundle() {
-        this.emitFile({
-          type: 'asset',
-          fileName: 'mockdata/prototypeGraph.json',
-          source: prototypeGraphPayload,
-        });
-      },
-    });
+  if (command === 'serve' && !isPreview && env.VITE_USE_MOCK_API === 'true') {
+    plugins.push(prototypeGraphFixturePlugin());
   }
   return {
     plugins,

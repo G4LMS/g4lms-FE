@@ -7,20 +7,37 @@ import type {
   KnowledgeEdgeType, KnowledgeGraphData, KnowledgeNodeType,
   LearningOutcome, LoginHeroStat, MessageContact, MessagePreview, NodeDetail, NodeEditorData,
   NotificationRecord, OutlineDraftResponse, PdfFile, ProfileDetails, ProfileRecord, PublicationStatusResponse, PublishCourseResponse, QueueSummary, Quiz, QuizAttempt, RelationEndpointOption, ReviewDecision, Role, StudentAttendanceData,
-  StudentCourse, StudentGradeItem, StudentGraph, StudentLearningProfile, SubmitAssignmentInput, SubmitQuizInput, TeacherCourse,
+  StudentCourse, StudentGradeItem, StudentGraph, StudentLearningPath, StudentLearningProfile, SubmitAssignmentInput, SubmitQuizInput, TeacherCourse,
   TeacherCourseTopic, TeacherGradeRow, TeacherGraphData, UpdateAnnouncementInput, UpdateAssignmentInput, UpdateAttendanceSessionInput, UpdateGradebookRowInput, UpdateTeacherCourseInput, User, WorkflowJobResponse,
   AdaptiveCourseSettings, CourseUsageSummary, SourceReadinessResponse, Step3SnapshotSummary, Step3WorkspaceResponse,
   ConceptQuiz, ContentHistoryItem, ContentItem, CourseConceptsContentOverview, UpsertConceptQuizInput,
   CourseOnboardingConfig, StudentOnboardingResult, MasterGraphBridge,
 } from '../types';
 
-import { mockApi } from '../../mockdata/service';
+import type {
+  CrossCourseComparisonInput, CrossCourseDecisions, CrossCourseEdge, CycleRepairProposal,
+  SyllabusRevision, SyllabusRevisionApproval,
+} from '../types/semesterAuthoring';
+import type { AcademicAction } from '../features/academic/model';
+import { isDevelopmentMockPassword } from '../../mockdata/credentialGuard';
+
+type MockApi = typeof import('../../mockdata/service').mockApi;
+const mockApi: MockApi = import.meta.env.DEV
+  ? (await import('../../mockdata/service')).mockApi
+  : new Proxy({} as MockApi, {
+      get: () => () => Promise.reject(new Error('Mock API is only available in development.')),
+    });
+const mockPassword = import.meta.env.DEV
+  ? (await import('../../mockdata/accounts')).mockPassword
+  : '';
 
 export const BASE_URL = import.meta.env.VITE_API_URL ?? '/api';
-const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API !== 'false';
+export const USE_MOCK_API = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === 'true';
+const realSessionKey = 'g4lms.user';
+const sessionKey = USE_MOCK_API ? 'g4lms.mock.user' : realSessionKey;
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly code?: string) {
+  constructor(message: string, public readonly status: number, public readonly code?: string, public readonly details?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
   }
@@ -39,7 +56,7 @@ async function tryRefreshSession(): Promise<User | null> {
       if (!response.ok) return null;
       const data = (await response.json()) as { user: Omit<User, 'accessToken'>; accessToken: string };
       const refreshed: User = { ...data.user, accessToken: data.accessToken };
-      localStorage.setItem('g4lms.user', JSON.stringify(refreshed));
+      localStorage.setItem(realSessionKey, JSON.stringify(refreshed));
       window.dispatchEvent(new Event('g4lms:user-updated'));
       return refreshed;
     } catch {
@@ -56,7 +73,7 @@ async function request<T>(path: string, init: RequestInit = {}, _retried = false
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const user = getStoredUser();
+  const user = readUser(realSessionKey);
   if (user?.accessToken) headers.set('Authorization', `Bearer ${user.accessToken}`);
   const response = await fetch(`${BASE_URL}${path}`, {
     ...init,
@@ -70,29 +87,46 @@ async function request<T>(path: string, init: RequestInit = {}, _retried = false
         return request<T>(path, init, true);
       }
     }
-    localStorage.removeItem('g4lms.user');
+    localStorage.removeItem(realSessionKey);
     window.dispatchEvent(new Event('g4lms:unauthorized'));
   }
   if (response.status === 204) return undefined as T;
   const contentType = response.headers.get('content-type') ?? '';
+  if (response.ok && contentType.includes('application/pdf')) return await response.blob() as T;
   const payload: unknown = contentType.includes('application/json')
     ? await response.json()
     : await response.text();
   if (!response.ok) {
-    const error = payload && typeof payload === 'object'
-      ? payload as { message?: string; detail?: string | { msg?: string }[]; code?: string }
-      : null;
-    const detail = Array.isArray(error?.detail)
-      ? error.detail.map((item) => item.msg).filter(Boolean).join(' ')
-      : error?.detail;
-    const fallbackMsg =
-      response.status >= 500 && typeof payload === 'string' && !payload.trim()
-        ? 'Không thể kết nối tới máy chủ Backend (500). Hãy kiểm tra g4lms-BE đã được khởi động chưa.'
-        : `Yêu cầu thất bại (${response.status}).`;
+    const error = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+    const detail = error.detail;
+    const fields = detail && typeof detail === 'object' && !Array.isArray(detail)
+      ? { ...error, ...detail } : error;
+    const code = typeof fields.code === 'string' ? fields.code : undefined;
+    const validation = Array.isArray(fields.errors) ? fields.errors : Array.isArray(detail) ? detail : [];
+    const messages = validation.map((item: unknown) => {
+      if (typeof item === 'string') return item;
+      if (!item || typeof item !== 'object') return '';
+      const data = item as Record<string, unknown>;
+      return [data.code, data.message ?? data.msg ?? data.detail]
+        .filter((value): value is string => typeof value === 'string').join(': ');
+    });
+    const knownMessage = {
+      invalid_lesson_week: 'Tuần dự kiến nằm ngoài lịch được chấp nhận cho chương.',
+      lesson_week_confirmation_required: 'Cần xác nhận tuần dự kiến trước khi ghép chương.',
+      RELEASE_TERM_MUST_ADVANCE: 'Học kỳ phát hành phải sau học kỳ của bản phát hành gần nhất.',
+      PUBLISH_VALIDATION_FAILED: 'Bản nháp chưa đủ điều kiện phát hành.',
+      chapter_requires_review: 'Cần rà soát các chương bị ảnh hưởng trước khi phát hành.',
+      chapter_disposition_required: 'Cần chọn phương án cho các chương cũ còn học liệu.',
+      chapter_source_disposition_incomplete: 'Cần xử lý các trang học liệu còn thiếu phương án.',
+    }[code ?? ''];
+    const serverMessage = [fields.message, detail].find((value): value is string => typeof value === 'string');
+    const fallback = response.status === 409
+      ? 'Dữ liệu đã thay đổi hoặc có xung đột. Hãy tải lại bản nháp và rà soát.'
+      : `Yêu cầu thất bại (${response.status}).`;
     throw new ApiError(
-      error?.message ?? detail ?? fallbackMsg,
-      response.status,
-      error?.code,
+      [knownMessage ?? serverMessage ?? fallback, knownMessage ? serverMessage : undefined, ...messages]
+        .filter(Boolean).join(' '),
+      response.status, code, fields,
     );
   }
   return payload as T;
@@ -102,14 +136,28 @@ function invoke<T>(mock: () => Promise<T>, path: string, init?: RequestInit): Pr
   return USE_MOCK_API ? mock() : request<T>(path, init);
 }
 
-function getStoredUser(): User | null {
-  const rawUser = localStorage.getItem('g4lms.user');
-  if (!rawUser) return null;
+function readUser(key: string): User | null {
   try {
-    return JSON.parse(rawUser) as User;
+    const rawUser = localStorage.getItem(key);
+    const user = rawUser ? JSON.parse(rawUser) as User : null;
+    if (!user || (key === realSessionKey && (!user.accessToken || user.accessToken === 'demo-access-token'))) return null;
+    return user;
   } catch {
     return null;
   }
+}
+
+export const getStoredUser = () => readUser(sessionKey);
+
+function requireMockUser(): User {
+  const user = getStoredUser();
+  if (!user) throw new ApiError('Vui lòng đăng nhập lại.', 401);
+  return user;
+}
+
+export function storeUser(user: User | null): void {
+  if (user) localStorage.setItem(sessionKey, JSON.stringify(user));
+  else localStorage.removeItem(sessionKey);
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -117,9 +165,26 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+const coursePath = (id: string) => `/courses/${encodeURIComponent(id)}`;
+const chapterPath = (id: string, chapter: string) => `${coursePath(id)}/chapters/${encodeURIComponent(chapter)}`;
+
+function authoringRequest<T>(path: string, init?: RequestInit) {
+  if (USE_MOCK_API) return Promise.reject(new ApiError('Thao tác này cần kết nối Backend.', 503));
+  return request<T>(path, init);
+}
+
+function authoringJob<T>(path: string, input: unknown, key: string) {
+  return authoringRequest<T>(path, { ...json('POST', input), headers: { 'Idempotency-Key': key } });
+}
+
 export const api = {
   login: async (identity: string, password: string, role: Role): Promise<User> => {
+    if (!password.trim()) throw new ApiError('Nhập mật khẩu để đăng nhập Core LMS.', 400);
     if (USE_MOCK_API) return mockApi.login(identity, password, role);
+    if (await isDevelopmentMockPassword(password)) {
+      throw new ApiError('Tài khoản kiểm thử chỉ dùng khi bật mock trong development.', 400);
+    }
+    if (import.meta.env.DEV && password === mockPassword) throw new ApiError('Tài khoản kiểm thử chỉ dùng khi bật mock trong development.', 400);
     const response = await request<{ user: Omit<User, 'accessToken'>; accessToken: string }>(
       '/auth/login',
       json('POST', { identity, password, role }),
@@ -141,53 +206,45 @@ export const api = {
       id: rec.studentCode ?? rec.staffCode ?? rec.id,
       labelVi: role === 'student' ? 'Khoa / Ngành' : 'Khoa / Bộ môn',
       labelEn: role === 'student' ? 'Faculty' : 'Department',
-      fieldVi: rec.faculty || 'Khoa học & Kỹ thuật Máy tính',
-      fieldEn: rec.faculty || 'Computer Science & Engineering',
-      extra: role === 'student' ? (rec.classYear || 'K2023') : (rec.title || 'Giảng viên'),
+      fieldVi: rec.faculty || '—',
+      fieldEn: rec.faculty || '—',
+      extra: role === 'student' ? (rec.classYear || '—') : (rec.title || '—'),
     };
   },
   getMyProfile: async (): Promise<ProfileRecord> => {
     if (!USE_MOCK_API) return request('/me/profile');
     const user = getStoredUser();
     if (!user) throw new ApiError('Vui lòng đăng nhập lại.', 401);
-    const details = user.role === 'student' || user.role === 'teacher'
-      ? await mockApi.getProfileDetails(user.role)
-      : null;
-    return {
-      id: details?.id ?? user.id,
-      email: user.email,
-      fullName: user.name,
-      role: user.role,
-      dateOfBirth: null,
-      studentCode: user.role === 'student' ? details?.id : null,
-      staffCode: user.role === 'teacher' ? details?.id : null,
-      faculty: null,
-      classYear: user.role === 'student' ? details?.extra : null,
-      title: user.role === 'teacher' ? details?.extra : null,
-    };
+    return mockApi.getMyProfile(user);
   },
   updateMyProfile: async (input: { fullName: string; dateOfBirth: string | null }): Promise<ProfileRecord> => {
     if (!USE_MOCK_API) return request('/me/profile', json('PATCH', input));
     const user = getStoredUser();
     if (!user) throw new ApiError('Vui lòng đăng nhập lại.', 401);
-    const updatedUser = { ...user, name: input.fullName.trim() };
-    localStorage.setItem('g4lms.user', JSON.stringify(updatedUser));
-    return {
-      id: user.id,
-      email: user.email,
-      fullName: updatedUser.name,
-      role: user.role,
-      dateOfBirth: input.dateOfBirth,
-    };
+    const profile = await mockApi.updateMyProfile(user, input);
+    storeUser({ ...user, name: profile.fullName });
+    window.dispatchEvent(new Event('g4lms:user-updated'));
+    return profile;
+  },
+  getAcademicCatalog: async () => {
+    if (!USE_MOCK_API) return null;
+    const user = getStoredUser();
+    if (!user) throw new ApiError('Vui lòng đăng nhập lại.', 401);
+    const { getAcademicCatalog } = await import('../../mockdata/academicService');
+    return getAcademicCatalog(user);
+  },
+  updateAcademicCatalog: async (action: AcademicAction) => {
+    if (!USE_MOCK_API) throw new ApiError('Core LMS chưa bàn giao hợp đồng cho thao tác này. Dữ liệu chưa được gửi.', 503);
+    const user = getStoredUser();
+    if (!user) throw new ApiError('Vui lòng đăng nhập lại.', 401);
+    const { updateAcademicCatalog } = await import('../../mockdata/academicService');
+    return updateAcademicCatalog(user, action);
   },
   changePassword: async (input: { currentPassword: string; newPassword: string }): Promise<{ user: User; accessToken: string }> => {
     if (!USE_MOCK_API) return request('/auth/change-password', json('POST', input));
     const user = getStoredUser();
     if (!user) throw new ApiError('Vui lòng đăng nhập lại.', 401);
-    return {
-      user: { ...user, passwordResetRequired: false },
-      accessToken: user.accessToken ?? 'demo-access-token',
-    };
+    return mockApi.changeMyPassword(user);
   },
   getAdminUsers: (): Promise<AdminUser[]> =>
     USE_MOCK_API ? mockApi.getAdminUsers() : request('/admin/users'),
@@ -287,11 +344,11 @@ export const api = {
       () => mockApi.getConversationMessages(conversationId),
       `/conversations/${encodeURIComponent(conversationId)}/messages`,
     ),
-  createConversation: (input: CreateConversationInput): Promise<ConversationSummary> =>
-    invoke(mockApi.createConversation.bind(null, input), '/conversations', json('POST', input)),
-  sendMessage: (conversationId: string, body: string): Promise<ConversationMessage> =>
+  createConversation: async (input: CreateConversationInput): Promise<ConversationSummary> =>
+    invoke(() => mockApi.createConversation(requireMockUser(), input), '/conversations', json('POST', input)),
+  sendMessage: async (conversationId: string, body: string): Promise<ConversationMessage> =>
     invoke(
-      () => mockApi.sendMessage(conversationId, body),
+      () => mockApi.sendMessage(requireMockUser(), conversationId, body),
       `/conversations/${encodeURIComponent(conversationId)}/messages`,
       json('POST', { body }),
     ),
@@ -478,7 +535,7 @@ export const api = {
     invoke(
       () => mockApi.startQuizAttempt(courseId, quizId, unlimited),
       `/student/courses/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(quizId)}/attempts`,
-      json('POST', { unlimited }),
+      json('POST', {}),
     ),
   submitQuizAttempt: (courseId: string, quizId: string, attemptId: string, input: SubmitQuizInput): Promise<QuizAttempt> =>
     invoke(
@@ -510,11 +567,25 @@ export const api = {
     return invoke(() => mockApi.getStudentGraph(courseId, clusterId), `/student/courses/${encodeURIComponent(courseId)}/graph${query}`);
   },
   getNodeDetail: (nodeId: string): Promise<NodeDetail> =>
-    invoke(() => mockApi.getNodeDetail(nodeId), `/student/nodes/${encodeURIComponent(nodeId)}`),
+    invoke(() => mockApi.getNodeDetail(nodeId), `/student/nodes/${encodeURIComponent(nodeId)}`, { cache: 'no-store' }),
+  getStudentLearningPath: async (courseId: string): Promise<StudentLearningPath> => {
+    if (USE_MOCK_API) return mockApi.getStudentLearningPath(courseId);
+    const path = await request<StudentLearningPath>(
+      `/student/courses/${encodeURIComponent(courseId)}/learning-path`,
+      { cache: 'no-store' },
+    );
+    if (!Array.isArray(path?.steps) || path.steps.some((step) =>
+      typeof step?.nodeId !== 'string' || typeof step.status !== 'string'
+    )) {
+      throw new ApiError('Máy chủ trả về lộ trình không hợp lệ.', 502);
+    }
+    return path;
+  },
   getKnowledgeGraph: (courseId: string): Promise<KnowledgeGraphData> =>
     invoke(
       () => mockApi.getKnowledgeGraph(courseId),
       `/courses/${encodeURIComponent(courseId)}/knowledge-graph`,
+      { cache: 'no-store' },
     ),
   getAuthoringGraph: (courseId: string): Promise<KnowledgeGraphData> =>
     invoke(
@@ -951,7 +1022,7 @@ export const api = {
     courseId: string,
     chapterId: string,
     lessonId: string,
-    input: { decision: ReviewDecision; changes?: Partial<ChapterLessonItem>; reviewNote?: string; expectedRevision: number },
+    input: { decision: ReviewDecision; changes?: Partial<ChapterLessonItem> & { week?: number }; reviewNote?: string; expectedRevision: number },
   ): Promise<{ lesson: ChapterLessonItem; revision: number }> =>
     invoke(
       () => mockApi.reviewChapterLesson(courseId, chapterId, lessonId, input),
@@ -962,7 +1033,7 @@ export const api = {
     courseId: string,
     chapterId: string,
     input: {
-      items: Array<{ lessonId: string; decision: ReviewDecision; changes?: Partial<ChapterLessonItem>; reviewNote?: string }>;
+      items: Array<{ lessonId: string; decision: ReviewDecision; changes?: Partial<ChapterLessonItem> & { week?: number }; reviewNote?: string }>;
       expectedRevision: number;
     },
   ): Promise<{ updatedCount: number; revision: number }> =>
@@ -983,6 +1054,7 @@ export const api = {
       durationMin?: number;
       aliases?: string[];
       slideId?: string;
+      week?: number;
       reviewNote?: string;
       expectedRevision: number;
     },
@@ -992,6 +1064,11 @@ export const api = {
       `/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(chapterId)}/lessons`,
       json('POST', input),
     ),
+  updateMasterLessonWeeks: (courseId: string, chapterId: string, input: {
+    expectedRevision: number;
+    weeks: Record<string, number>;
+  }): Promise<{ revision: number; masterVersion: number }> =>
+    authoringRequest(`/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(chapterId)}/master-lesson-weeks`, json('PUT', input)),
   deleteChapterLesson: (
     courseId: string,
     chapterId: string,
@@ -1068,17 +1145,20 @@ export const api = {
       contextWeekIds?: string[];
       baseSnapshotId?: string | null;
       useExplicitContext?: boolean;
+      compareChapterIds?: string[];
     },
   ): Promise<{ jobId: string; status: string }> => {
-    const weekId = chapterIds[0] ?? 'week_1';
+    const weekId = chapterIds[0];
+    if (!weekId) return Promise.reject(new ApiError('Hãy chọn chương cần sinh quan hệ.', 400));
     return invoke(
       () => mockApi.createRelationJob(courseId, chapterIds, expectedRevision, idempotencyKey),
-      `/courses/${encodeURIComponent(courseId)}/weeks/${encodeURIComponent(weekId)}/relation-jobs`,
+      `/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(weekId)}/relation-jobs`,
       {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
           expectedRevision,
+          ...(options?.compareChapterIds?.length ? { compareChapterIds: options.compareChapterIds } : {}),
           ...(options?.useExplicitContext
             ? {
                 useExplicitContext: true,
@@ -1190,6 +1270,49 @@ export const api = {
       `/courses/${encodeURIComponent(courseId)}/weeks/${encodeURIComponent(weekId)}/publish`,
       json('POST', { expectedRevision }),
     ),
+  mergeChapter: (courseId: string, chapterId: string, input: {
+    expectedRevision: number;
+    reviewNote?: string;
+    acknowledgedRemovedEdgeIds: string[];
+  }): Promise<{ revision: number; masterVersion: number }> =>
+    authoringRequest(`/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(chapterId)}/publish`, json('POST', input)),
+  getCrossCourseComparisons: (courseId: string) =>
+    authoringRequest<CrossCourseEdge[] | { items: CrossCourseEdge[] }>(`${coursePath(courseId)}/cross-course-comparisons`),
+  generateCrossCourseComparison: (courseId: string, input: CrossCourseComparisonInput, key: string) =>
+    authoringJob<WorkflowJobResponse>(`${coursePath(courseId)}/cross-course-comparisons`, input, key),
+  reviewCrossCourseComparison: (courseId: string, input: { expectedRevision: number; decisions: CrossCourseDecisions }) =>
+    authoringRequest<unknown>(`${coursePath(courseId)}/cross-course-comparisons/review`, json('POST', input)),
+  getPublishedCrossCourseLinks: (courseId: string, publicationId: string) =>
+    authoringRequest<CrossCourseEdge[] | { items: CrossCourseEdge[] }>(
+      `${coursePath(courseId)}/publications/${encodeURIComponent(publicationId)}/cross-course-links`,
+    ),
+  getMergeCycle: (courseId: string, chapterId: string) =>
+    authoringRequest<{ proposal?: CycleRepairProposal | null; cyclePath?: string[] }>(
+      `${chapterPath(courseId, chapterId)}/merge-cycle`,
+    ),
+  generateMergeCycleRepair: (courseId: string, chapterId: string, expectedRevision: number, key: string) =>
+    authoringJob<WorkflowJobResponse>(
+      `${chapterPath(courseId, chapterId)}/merge-cycle/generate`, { expectedRevision }, key,
+    ),
+  approveMergeCycleRepair: (courseId: string, chapterId: string, expectedRevision: number, fingerprint: string) =>
+    authoringRequest<unknown>(
+      `${chapterPath(courseId, chapterId)}/merge-cycle/approval`, json('POST', { expectedRevision, fingerprint }),
+    ),
+  getSyllabusRevision: (courseId: string) =>
+    authoringRequest<SyllabusRevision>(`${coursePath(courseId)}/syllabus-revision`),
+  uploadSyllabusRevision: (courseId: string, expectedRevision: number, file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    return authoringRequest<SyllabusRevision>(
+      `${coursePath(courseId)}/syllabus-revision?expectedRevision=${expectedRevision}`, { method: 'POST', body },
+    );
+  },
+  generateSyllabusRevision: (courseId: string, expectedRevision: number, key: string) =>
+    authoringJob<WorkflowJobResponse>(`${coursePath(courseId)}/syllabus-revision/generate`, { expectedRevision }, key),
+  approveSyllabusRevision: (courseId: string, input: SyllabusRevisionApproval) =>
+    authoringRequest<SyllabusRevision>(`${coursePath(courseId)}/syllabus-revision/approval`, json('POST', input)),
+  getAuthoringSourcePdf: (courseId: string, documentId: string) =>
+    authoringRequest<Blob>(`${coursePath(courseId)}/source-documents/${encodeURIComponent(documentId)}`),
   getPublicationStatus: (courseId: string, publicationId: string): Promise<PublicationStatusResponse> =>
     invoke(
       () => mockApi.getPublicationStatus(courseId, publicationId),
@@ -1201,7 +1324,8 @@ export const api = {
     expectedRevision: number,
     expectedMasterVersion: number,
     idempotencyKey: string,
-    draftId?: string,
+    draftId: string | undefined,
+    effectiveTermNo: number,
   ): Promise<PublishCourseResponse> =>
     invoke(
       () => mockApi.publishCourseGraph(courseId, expectedRevision, expectedMasterVersion, idempotencyKey, draftId),
@@ -1212,6 +1336,7 @@ export const api = {
         body: JSON.stringify({
           expectedRevision,
           expectedMasterVersion,
+          effectiveTermNo,
           ...(draftId ? { draftId } : {}),
         }),
       },

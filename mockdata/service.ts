@@ -3,15 +3,16 @@ import type {
   CourseFile, CourseGraphDraftSummary, CourseOutlineData, CourseOverallGrade, CourseRecommendation, CourseRelationItem, CourseSection, CreateAnnouncementInput, CreateAssignmentInput, CreateAttendanceSessionInput,
   CreateConversationInput, CreateQuizInput, CreateTeacherCourseInput, DashboardData, HeatSpot, HomeSlide,
   KnowledgeEdgeType, KnowledgeGraphData, KnowledgeGraphEdge, KnowledgeGraphNode, KnowledgeNodeType,
-  LearningOutcome, LoginHeroStat, MessageContact, MessagePreview, NodeDetail, NodeEditorData,
+  LearningOutcome, LoginHeroStat, MessageContact, MessagePreview, NodeDetail, NodeEditorData, ProfileRecord,
   NotificationRecord, OutlineChapter, OutlineDraftResponse, OutlineState, PdfFile, ProfileDetails, PublicationStatusResponse, PublishCourseResponse, QueueSummary, Quiz, QuizAttempt, RelationEndpointOption, ReviewDecision, Role, Step3SnapshotSummary, Step3WorkspaceResponse, StudentAttendanceData,
-  StudentCourse, StudentGradeItem, StudentGraph, StudentLearningProfile, SubmitAssignmentInput, SubmitQuizInput, TeacherCourse,
+  StudentCourse, StudentGradeItem, StudentGraph, StudentLearningPath, StudentLearningProfile, SubmitAssignmentInput, SubmitQuizInput, TeacherCourse,
   TeacherCourseTopic, TeacherGradeRow, TeacherGraphData, UpdateAnnouncementInput, UpdateAssignmentInput, UpdateAttendanceSessionInput, UpdateGradebookRowInput, UpdateTeacherCourseInput, User, WorkflowJobResponse,
   ConceptQuiz, ContentHistoryItem, ContentItem, CourseConceptsContentOverview, UpsertConceptQuizInput,
 } from '../src/types';
 import * as data from './fixtures';
 import { resolveRichConceptContent } from './conceptDetails';
 import { quizFixtures } from './quizFixtures';
+import { mockAccounts, mockPassword, mockStudentCode } from './accounts';
 import {
   assignments, attendanceSessions, calendarEvents, conversationMessages, conversations, courseAnnouncements,
   courseOverallGrades, dashboardActivities, dsaTeacherCourseTopics, homepageSlides, loginHeroStats, messageContacts,
@@ -58,8 +59,8 @@ function persistKnowledgeGraph(): void {
 
 const teacherCoursesStore: TeacherCourse[] = loadStorage<TeacherCourse[]>(
   'g4lms.mock.teacherCourses',
-  data.teacherCourses.map((c) => ({ ...c })),
-);
+  data.teacherCourses.map((c) => ({ ...c, lecturerId: c.lecturerId ?? mockAccounts.teacher.id })),
+).map((course) => ({ ...course, lecturerId: course.lecturerId ?? mockAccounts.teacher.id }));
 
 function persistTeacherCourses(): void {
   saveStorage('g4lms.mock.teacherCourses', teacherCoursesStore);
@@ -603,23 +604,75 @@ async function ensureKnowledgeGraph(courseId: string, forceGenerate = false): Pr
 }
 
 const adminUsers: AdminUser[] = [
-  { id: 'usr-admin-demo', email: 'admin@hcmut.edu.vn', name: 'Quản trị G4LMS', role: 'admin', createdAt: '2026-01-01T00:00:00Z', active: true },
-  { id: 'usr-student-demo', email: 'sinhvien@hcmut.edu.vn', name: 'Nguyễn Anh', role: 'student', createdAt: '2026-01-02T00:00:00Z', active: true },
-  { id: 'usr-teacher-demo', email: 'giangvien@hcmut.edu.vn', name: 'Nguyễn Văn Hùng', role: 'teacher', createdAt: '2026-01-03T00:00:00Z', active: true },
+  ...Object.values(mockAccounts).map(({ id, email, name, role }) => ({
+    id, email, name, role, createdAt: '2026-01-01T00:00:00Z', active: true,
+  })),
 ];
-const adminEnrollments: AdminEnrollment[] = [
+const adminEnrollments: AdminEnrollment[] = loadStorage<AdminEnrollment[]>('g4lms.mock.adminEnrollments', [
   {
     id: 'enr-demo-1',
     studentId: 'usr-student-demo',
     studentName: 'Nguyễn Anh',
-    studentEmail: 'sinhvien@hcmut.edu.vn',
+    studentEmail: mockAccounts.student.email,
     courseId: 'CO3093',
     courseCode: 'CO3093',
     courseTitle: 'Mạng máy tính',
     enrolledAt: '2026-09-01T08:00:00Z',
     progress: 62,
   },
-];
+  {
+    id: 'enr-demo-2', studentId: 'usr-student-demo', studentName: 'Nguyễn Anh', studentEmail: mockAccounts.student.email,
+    courseId: 'CO2003', courseCode: 'CO2003', courseTitle: 'Cấu trúc dữ liệu và giải thuật',
+    enrolledAt: '2026-09-01T08:00:00Z', progress: 10,
+  },
+  {
+    id: 'enr-demo-3', studentId: 'usr-student-demo', studentName: 'Nguyễn Anh', studentEmail: mockAccounts.student.email,
+    courseId: 'MT2013', courseCode: 'MT2013', courseTitle: 'Xác suất thống kê',
+    enrolledAt: '2026-09-01T08:00:00Z', progress: 25,
+  },
+]);
+const storedGradebook = loadStorage<Record<string, TeacherGradeRow[]> | null>('g4lms.mock.gradebook', null);
+const courseGradebook: Record<string, TeacherGradeRow[]> = storedGradebook ?? {
+  CO3093: structuredClone(teacherGradebook),
+  CO2003: structuredClone(teacherGradebook),
+  MT2013: structuredClone(teacherGradebook),
+  'CO2003-L03': [],
+};
+// This fixture is intentionally empty: persisted demo data must not repopulate a newly created class.
+courseGradebook['CO2003-L03'] = [];
+if (!storedGradebook) {
+  const studentNetworkGrades = courseGradebook.CO3093?.find((row) => row.id === mockStudentCode);
+  if (studentNetworkGrades) Object.assign(studentNetworkGrades, { midterm: 8.4, project: null, final: null, attendance: 100, totalScore: null });
+  const studentAlgorithmsGrades = courseGradebook.CO2003?.find((row) => row.id === mockStudentCode);
+  if (studentAlgorithmsGrades) Object.assign(studentAlgorithmsGrades, { midterm: 9, project: 8.5, final: 7.5, attendance: 75, totalScore: 8.2 });
+  const studentStatisticsGrades = courseGradebook.MT2013?.find((row) => row.id === mockStudentCode);
+  if (studentStatisticsGrades) Object.assign(studentStatisticsGrades, { midterm: 8, project: null, final: 7.3333, attendance: 100, totalScore: 7.6 });
+}
+
+function persistAdminEnrollments(): void {
+  saveStorage('g4lms.mock.adminEnrollments', adminEnrollments);
+}
+
+function getAcademicStudentCourseIds(): string[] {
+  const catalog = loadStorage<{
+    subjects?: Array<{ id: string; code: string; publishedCourseId?: string }>;
+    sections?: Array<{ id: string; subjectId: string }>;
+    enrollments?: Array<{ studentId: string; sectionId: string }>;
+  } | null>('g4lms.mock.academic.v1', null);
+  if (!catalog) return [];
+  const sectionIds = new Set((catalog.enrollments ?? [])
+    .filter((item) => item.studentId === mockAccounts.student.id)
+    .map((item) => item.sectionId));
+  return (catalog.sections ?? []).filter((section) => sectionIds.has(section.id)).flatMap((section) => {
+    const subject = catalog.subjects?.find((item) => item.id === section.subjectId);
+    return subject ? [subject.publishedCourseId ?? subject.code] : [];
+  });
+}
+
+function isStudentEnrolled(courseId: string): boolean {
+  return adminEnrollments.some((item) => item.studentId === mockAccounts.student.id && item.courseId === courseId)
+    || getAcademicStudentCourseIds().includes(courseId);
+}
 const adminAnnouncements: AdminAnnouncementRecord[] = [
   {
     id: 'ann_global_1',
@@ -699,12 +752,45 @@ function toMessagePreview(conversation: ConversationSummary): MessagePreview {
 }
 
 export const mockApi = {
-  login(identity: string, _password: string, role: Role): Promise<User> {
-    const teacher = role === 'teacher';
-    const admin = role === 'admin';
-    const email = identity || (admin ? 'admin@hcmut.edu.vn' : teacher ? 'giangvien@hcmut.edu.vn' : 'sinhvien@hcmut.edu.vn');
-    const name = admin ? 'Quản trị G4LMS' : teacher ? 'Nguyễn Văn Hùng' : 'Nguyễn Anh';
-    return wait({ id: admin ? 'usr-admin-demo' : 'usr-demo', name, initials: admin ? 'QT' : teacher ? 'NH' : 'NA', email, role, accessToken: 'demo-access-token' });
+  login(identity: string, password: string, role: Role): Promise<User> {
+    const account = mockAccounts[role];
+    const registered = adminUsers.find((item) => item.id === account?.id && item.role === role && item.active);
+    if (!registered || registered.email.toLowerCase() !== identity.trim().toLowerCase() || password !== mockPassword) {
+      return Promise.reject(new Error('Tên đăng nhập, mật khẩu hoặc vai trò không đúng.'));
+    }
+    return wait({ ...account, email: registered.email, name: registered.name });
+  },
+  async getMyProfile(user: User): Promise<ProfileRecord> {
+    const details = user.role === 'student' || user.role === 'teacher'
+      ? await mockApi.getProfileDetails(user.role)
+      : null;
+    return {
+      id: details?.id ?? user.id,
+      email: user.email,
+      fullName: user.name,
+      role: user.role,
+      dateOfBirth: null,
+      studentCode: user.role === 'student' ? details?.id : null,
+      staffCode: user.role === 'teacher' ? details?.id : null,
+      faculty: import.meta.env.DEV && user.role === 'faculty'
+        ? (await import('./academicService')).getFacultyScope(user) ?? null
+        : details?.fieldVi ?? null,
+      classYear: user.role === 'student' ? details?.extra : null,
+      title: user.role === 'teacher' ? details?.extra : null,
+    };
+  },
+  async updateMyProfile(user: User, input: { fullName: string; dateOfBirth: string | null }): Promise<ProfileRecord> {
+    return {
+      ...await mockApi.getMyProfile(user),
+      fullName: input.fullName.trim(),
+      dateOfBirth: input.dateOfBirth,
+    };
+  },
+  changeMyPassword(user: User): Promise<{ user: User; accessToken: string }> {
+    return Promise.resolve({
+      user: { ...user, passwordResetRequired: false },
+      accessToken: '',
+    });
   },
   getAdminUsers: (): Promise<AdminUser[]> => wait(adminUsers.map((user) => ({ ...user }))),
   createAdminUser(input: { email: string; fullName: string; role: Role }): Promise<AdminUser> {
@@ -798,12 +884,42 @@ export const mockApi = {
       progress: 0,
     };
     adminEnrollments.unshift(enrollment);
+    persistAdminEnrollments();
+    if (input.studentId === mockAccounts.student.id) {
+      const rows = courseGradebook[course.id] ?? (courseGradebook[course.id] = []);
+      if (!rows.some((row) => row.id === mockStudentCode)) {
+        const student = teacherRoster.find((row) => row.id === mockStudentCode);
+        if (student) rows.push({ ...student, midterm: null, project: null, final: null, attendance: null, totalScore: null });
+      }
+    }
+    const studentCourse = data.studentCourses.find((item) => item.id === course.id);
+    if (studentCourse && !studentCoursesStore.some((item) => item.id === course.id)) {
+      studentCoursesStore.push({ ...studentCourse, lecturer: adminUsers.find((item) => item.id === course.lecturerId)?.name ?? 'Chưa phân công' });
+      persistStudentCourses();
+    }
+    const section = {
+      id: course.id, code: course.code, titleVi: course.title, titleEn: course.title,
+      items: [],
+    } as CourseSection;
+    const currentSections = courseSectionsStore[course.id] ?? (courseSectionsStore[course.id] = []);
+    if (!currentSections.some((item) => item.id === section.id)) currentSections.push(section);
+    persistCourseSections();
     return wait({ ...enrollment });
   },
   deleteAdminEnrollment(enrollmentId: string): Promise<void> {
     const index = adminEnrollments.findIndex((item) => item.id === enrollmentId);
     if (index < 0) return Promise.reject(new Error('Không tìm thấy bản ghi ghi danh.'));
-    adminEnrollments.splice(index, 1);
+    const [removed] = adminEnrollments.splice(index, 1);
+    persistAdminEnrollments();
+    if (removed?.studentId === mockAccounts.student.id && !isStudentEnrolled(removed.courseId)) {
+      courseGradebook[removed.courseId] = (courseGradebook[removed.courseId] ?? []).filter((row) => row.id !== mockStudentCode);
+      const course = data.studentCourses.some((item) => item.id === removed.courseId);
+      if (!course) {
+        const courseIndex = studentCoursesStore.findIndex((item) => item.id === removed.courseId);
+        if (courseIndex >= 0) studentCoursesStore.splice(courseIndex, 1);
+      }
+      persistStudentCourses();
+    }
     return wait(undefined);
   },
   getAdminStats(): Promise<AdminStats> {
@@ -1017,7 +1133,7 @@ export const mockApi = {
     }
     return wait([...(conversationMessages[conversationId] ?? [])]);
   },
-  createConversation(input: CreateConversationInput): Promise<ConversationSummary> {
+  createConversation(user: User, input: CreateConversationInput): Promise<ConversationSummary> {
     const contact = messageContacts.find((item) => item.id === input.recipientId);
     if (!contact) return Promise.reject(new Error('Người nhận không khả dụng.'));
     if (!input.message.trim()) return Promise.reject(new Error('Tin nhắn không được để trống.'));
@@ -1037,8 +1153,8 @@ export const mockApi = {
     const message: ConversationMessage = {
       id: `msg-${Date.now()}`,
       conversationId: conversation.id,
-      senderId: 'usr-demo',
-      senderName: 'Nguyễn Anh',
+      senderId: user.id,
+      senderName: user.name,
       body: input.message.trim(),
       sentAt: now,
     };
@@ -1048,15 +1164,15 @@ export const mockApi = {
     conversation.unreadCount = 0;
     return wait(conversation);
   },
-  sendMessage(conversationId: string, body: string): Promise<ConversationMessage> {
+  sendMessage(user: User, conversationId: string, body: string): Promise<ConversationMessage> {
     const conversation = conversations.find((item) => item.id === conversationId);
     if (!conversation) return Promise.reject(new Error('Không tìm thấy cuộc trò chuyện.'));
     if (!body.trim()) return Promise.reject(new Error('Tin nhắn không được để trống.'));
     const message: ConversationMessage = {
       id: `msg-${Date.now()}`,
       conversationId,
-      senderId: 'usr-demo',
-      senderName: 'Nguyễn Anh',
+      senderId: user.id,
+      senderName: user.name,
       body: body.trim(),
       sentAt: new Date().toISOString(),
     };
@@ -1071,8 +1187,28 @@ export const mockApi = {
     conversation.unreadCount = 0;
     return wait(undefined);
   },
-  getStudentCourses: (): Promise<StudentCourse[]> => wait(studentCoursesStore.map((c) => ({ ...c }))),
-  getTeacherCourses: (): Promise<TeacherCourse[]> => wait(teacherCoursesStore.map((c) => ({ ...c }))),
+  getStudentCourses: (): Promise<StudentCourse[]> => {
+    const courses = studentCoursesStore.map((course) => ({ ...course }));
+    const enrolledIds = new Set([
+      ...adminEnrollments.filter((item) => item.studentId === mockAccounts.student.id).map((item) => item.courseId),
+      ...getAcademicStudentCourseIds(),
+    ]);
+    for (const id of enrolledIds) {
+      if (courses.some((course) => course.id === id || course.code === id)) continue;
+      const teacherCourse = teacherCoursesStore.find((course) => course.id === id || course.code === id);
+      if (!teacherCourse) continue;
+      courses.push({
+        id: teacherCourse.id, code: teacherCourse.code, title: teacherCourse.title,
+        description: teacherCourse.description ?? '',
+        lecturer: adminUsers.find((user) => user.id === teacherCourse.lecturerId)?.name ?? 'Chưa phân công',
+        semester: teacherCourse.semester ?? 'HK1', year: teacherCourse.year ?? 2026,
+        theme: teacherCourse.theme, faculty: teacherCourse.faculty, progress: 0,
+        gap: 'Chưa có dữ liệu', deadline: 'Chưa có hạn',
+      });
+    }
+    return wait(courses);
+  },
+  getTeacherCourses: (): Promise<TeacherCourse[]> => wait(teacherCoursesStore.filter((c) => !c.lecturerId || c.lecturerId === mockAccounts.teacher.id).map((c) => ({ ...c }))),
   createTeacherCourse(input: CreateTeacherCourseInput): Promise<TeacherCourse> {
     const code = input.code.trim().toUpperCase();
     if (teacherCoursesStore.some((item) => item.code.toUpperCase() === code || item.id === code)) {
@@ -1082,6 +1218,7 @@ export const mockApi = {
       ...input,
       id: code,
       code,
+      lecturerId: mockAccounts.teacher.id,
       theme: input.theme ?? 'orange',
       students: 0,
       published: false,
@@ -1123,6 +1260,7 @@ export const mockApi = {
     if (input.year !== undefined) course.year = input.year;
     if (input.theme !== undefined) course.theme = input.theme;
     if (input.published !== undefined) course.published = input.published;
+    if (input.lecturerId !== undefined) course.lecturerId = input.lecturerId;
     persistTeacherCourses();
 
     const sc = studentCoursesStore.find((s) => s.id === courseId);
@@ -1150,13 +1288,15 @@ export const mockApi = {
     return wait(undefined);
   },
   getCourseSections: (courseId: string): Promise<CourseSection[]> => {
+    if (!isStudentEnrolled(courseId)) return wait([]);
     const base =
       courseId === 'CO3093'
         ? networkCourseSections
         : courseId === 'CO2003'
           ? studentCourseSections
           : [];
-    return wait(courseSectionsStore[courseId] ?? base);
+    if (courseSectionsStore[courseId]) return wait(courseSectionsStore[courseId]);
+    return wait(base);
   },
   createCourseSection: (courseId: string, input: { titleVi: string; titleEn?: string }): Promise<CourseSection> => {
     const base =
@@ -1180,8 +1320,19 @@ export const mockApi = {
     persistCourseSections();
     return wait(created);
   },
-  getStudentGrades: (courseId: string): Promise<StudentGradeItem[]> => wait(studentGradesByCourse[courseId] ?? []),
-  getStudentGradeSummary: (): Promise<CourseOverallGrade[]> => wait(courseOverallGrades),
+  getStudentGrades: (courseId: string): Promise<StudentGradeItem[]> => {
+    const row = courseGradebook[courseId]?.find((item) => item.id === mockStudentCode);
+    const base = studentGradesByCourse[courseId] ?? [];
+    if (!row) return wait(base);
+    const scores: Record<string, number | null> = {
+      midterm: row.midterm, project: row.project, final: row.final, attendance: row.attendance,
+    };
+    return wait(base.map((item) => ({ ...item, score: scores[item.id] ?? item.score })));
+  },
+  getStudentGradeSummary: (): Promise<CourseOverallGrade[]> => wait(courseOverallGrades.map((item) => {
+    const score = courseGradebook[item.courseId]?.find((row) => row.id === mockStudentCode)?.totalScore;
+    return score == null ? item : { ...item, finalScore: score, status: 'published' };
+  })),
   getStudentAttendance(courseId: string): Promise<StudentAttendanceData> {
     const studentId = '2252001';
     const records = attendanceSessions
@@ -1222,7 +1373,7 @@ export const mockApi = {
       title: input.title.trim(),
       date: input.date,
       status: 'draft',
-      records: teacherRoster.map((student) => ({
+      records: (courseGradebook[courseId] ?? []).map((student) => ({
         studentId: student.id, name: student.name, status: 'unmarked',
       })),
     };
@@ -1236,7 +1387,8 @@ export const mockApi = {
   ): Promise<AttendanceSession> {
     const session = attendanceSessions.find((item) => item.courseId === courseId && item.id === sessionId);
     if (!session) return Promise.reject(new Error('Không tìm thấy buổi điểm danh.'));
-    const rosterIds = new Set(teacherRoster.map((student) => student.id));
+    const roster = courseGradebook[courseId] ?? [];
+    const rosterIds = new Set(roster.map((student) => student.id));
     const submittedIds = new Set(input.records.map((record) => record.studentId));
     if (submittedIds.size !== rosterIds.size || [...rosterIds].some((id) => !submittedIds.has(id))) {
       return Promise.reject(new Error('Danh sách điểm danh không khớp với danh sách học viên.'));
@@ -1246,7 +1398,7 @@ export const mockApi = {
     }
     session.records = input.records.map((record) => ({
       ...record,
-      name: teacherRoster.find((student) => student.id === record.studentId)?.name ?? record.name,
+      name: roster.find((student) => student.id === record.studentId)?.name ?? record.name,
     }));
     session.status = input.status;
     return wait(session);
@@ -1257,30 +1409,46 @@ export const mockApi = {
     attendanceSessions.splice(index, 1);
     return wait(undefined);
   },
-  getTeacherRoster: (_courseId: string) =>
+  getTeacherRoster: (courseId: string) =>
     wait(
-      teacherRoster.map((student) => ({
+      (courseGradebook[courseId] ?? []).map((student) => ({
         ...student,
         email: student.email ?? `${student.id}@hcmut.edu.vn`,
         enrolledAt: student.enrolledAt ?? '2026-09-01T08:00:00Z',
       })),
     ),
-  getTeacherGradebook: (_courseId: string): Promise<TeacherGradeRow[]> => wait(teacherGradebook),
+  getTeacherGradebook: (courseId: string): Promise<TeacherGradeRow[]> => wait(courseGradebook[courseId] ?? []),
   updateTeacherGradebookRow(
     _courseId: string,
     studentId: string,
     input: UpdateGradebookRowInput,
   ): Promise<TeacherGradeRow> {
-    const row = teacherGradebook.find((item) => item.id === studentId);
+    const rows = courseGradebook[_courseId];
+    const row = rows?.find((item) => item.id === studentId);
     if (!row) return Promise.reject(new Error('Không tìm thấy sinh viên trong bảng điểm.'));
     row.midterm = input.midterm;
     row.project = input.project;
     row.final = input.final;
     row.attendance = input.attendance;
+    const scheme = loadStorage<{ components: Array<{ name: string; weight: number }> } | null>(`g4lms.mock.grade.${_courseId}`, null);
+    const weightByCategory = new Map<string, number>();
+    for (const component of scheme?.components ?? []) {
+      const name = component.name.toLocaleLowerCase('vi');
+      const category = /giữa kỳ|midterm/.test(name) ? 'midterm'
+        : /bài tập|đồ án|project|assignment/.test(name) ? 'project'
+          : /cuối kỳ|final/.test(name) ? 'final'
+            : /điểm danh|chuyên cần|attendance/.test(name) ? 'attendance' : undefined;
+      if (category) weightByCategory.set(category, component.weight / 100);
+    }
+    const hasCompleteScheme = ['midterm', 'project', 'final', 'attendance'].every((category) => weightByCategory.has(category));
+    const weights = hasCompleteScheme
+      ? ['midterm', 'project', 'final', 'attendance'].map((category) => weightByCategory.get(category) ?? 0)
+      : [0.3, 0.25, 0.35, 0.1];
     row.totalScore =
       row.midterm !== null && row.project !== null && row.final !== null && row.attendance !== null
-        ? Number((row.midterm * 0.3 + row.project * 0.25 + row.final * 0.35 + (row.attendance / 10) * 0.1).toFixed(1))
+        ? Number((row.midterm * (weights[0] ?? 0.3) + row.project * (weights[1] ?? 0.25) + row.final * (weights[2] ?? 0.35) + (row.attendance / 10) * (weights[3] ?? 0.1)).toFixed(1))
         : null;
+    saveStorage('g4lms.mock.gradebook', courseGradebook);
     return wait({ ...row });
   },
   getTeacherCourseTopics: (courseId: string): Promise<TeacherCourseTopic[]> =>
@@ -1538,6 +1706,7 @@ export const mockApi = {
       quizId,
       startedAt: startedAt.toISOString(),
       expiresAt: new Date(startedAt.getTime() + fixture.quiz.timeLimitMinutes * 60_000).toISOString(),
+      questions: structuredClone(fixture.quiz.questions),
       maxScore: 10,
       totalQuestions: fixture.quiz.questions.length,
     };
@@ -1553,15 +1722,19 @@ export const mockApi = {
     const correctCount = Object.entries(fixture.answerKey)
       .filter(([questionId, answer]) => input.answers[questionId] === answer).length;
     const pct = attempt.totalQuestions > 0 ? Math.round((correctCount / attempt.totalQuestions) * 100) : 0;
+    const passScorePct = fixture.quiz.passScorePct ?? 70;
     const submitted: QuizAttempt = {
       ...attempt,
       submittedAt: new Date().toISOString(),
       correctCount,
-      score: correctCount / attempt.totalQuestions * attempt.maxScore,
+      score: attempt.totalQuestions > 0 ? correctCount / attempt.totalQuestions * attempt.maxScore : 0,
+      scorePct: pct,
+      passScorePct,
+      passed: pct >= passScorePct,
     };
     attempts.set(attemptId, submitted);
 
-    if (pct >= 70) {
+    if (submitted.passed) {
       const courseId = fixture.quiz.courseId;
       const kg = await ensureKnowledgeGraph(courseId);
       const chMatch = quizId.match(/ch(\d+)/i);
@@ -1602,6 +1775,36 @@ export const mockApi = {
       ? data.computerNetworksOverview
       : clusterId === 'pointer' ? data.studentPointerCluster : data.studentOverview),
   getNodeDetail: (nodeId: string): Promise<NodeDetail> => wait(data.buildNodeDetail(nodeId), 60),
+  async getStudentLearningPath(courseId: string): Promise<StudentLearningPath> {
+    const graph = await ensureKnowledgeGraph(courseId);
+    const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
+    const blockedBy = new Map<string, string>();
+    for (const edge of graph.edges) {
+      if (edge.type !== 'PREREQUISITE' || edge.properties?.strength !== 'hard') continue;
+      const source = nodesById.get(edge.source);
+      if (source?.type === 'Concept' && source.properties?.learning_state !== 'mastered') {
+        blockedBy.set(edge.target, source.name);
+      }
+    }
+
+    const steps = graph.nodes.filter((node) => node.type === 'Concept').map((node) => {
+      const props = node.properties ?? {};
+      const week = Number(props.week ?? props.default_week);
+      const state = props.learning_state;
+      const missing = blockedBy.get(node.id);
+      const status = state === 'mastered' ? 'done'
+        : state === 'locked' || missing ? 'locked'
+          : state === 'learning' ? 'in_progress' : 'available';
+      return {
+        nodeId: node.id,
+        plannedWeek: Number.isSafeInteger(week) && week > 0 ? week : null,
+        status,
+        reason: typeof props.step_reason === 'string' ? props.step_reason : missing ? `Cần hoàn thành ${missing}` : undefined,
+        dueDate: typeof props.due_date === 'string' ? props.due_date : undefined,
+      };
+    });
+    return wait({ steps: steps.sort((a, b) => (a.plannedWeek ?? Infinity) - (b.plannedWeek ?? Infinity)) });
+  },
   async getKnowledgeGraph(courseId: string): Promise<KnowledgeGraphData> {
     const kg = await ensureKnowledgeGraph(courseId);
     return wait({

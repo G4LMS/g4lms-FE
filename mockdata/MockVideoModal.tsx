@@ -16,7 +16,7 @@ function formatClock(sec: number) {
   return `${m}:${s}`;
 }
 
-/** Interactive video preview modal using duration metadata provided by the course resource. */
+/** Demo video preview using duration metadata from the course fixture. */
 export function MockVideoModal({ title, sectionTitle, courseCode, durationSeconds = 300, isVi, onClose }: Props) {
   const [playing, setPlaying] = useState(true);
   const [elapsed, setElapsed] = useState(0);

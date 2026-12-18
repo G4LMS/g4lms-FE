@@ -3,6 +3,7 @@ import type {
   CourseSection, DashboardActivity, MessageContact, RosterStudent, StudentGradeItem, TeacherGradeRow,
   TeacherCourseTopic, CourseOverallGrade,
 } from '../src/types';
+import { mockAccounts, mockStudentCode } from './accounts';
 
 export const dashboardActivities: DashboardActivity[] = [
   { id: 'act-1', dueAt: '2026-11-09T23:59:00+07:00', title: 'Khảo sát học phần', courseId: 'SP1043', courseCode: 'SP1043', description: 'Khảo sát môn học cần hoàn thành trước hạn.', type: 'survey' },
@@ -187,8 +188,8 @@ export const teacherRoster: RosterStudent[] = firstNames.map((name, index) => {
   const sec = String((index * 13) % 60).padStart(2, '0');
   return {
     id,
-    name: fullName,
-    email: `sv.${id}@hcmut.edu.vn`,
+    name: id === mockStudentCode ? mockAccounts.student.name : fullName,
+    email: id === mockStudentCode ? mockAccounts.student.email : `sv.${id}@hcmut.edu.vn`,
     enrolledAt: `2026-09-${String(1 + (index % 15)).padStart(2, '0')}`,
     lastUpdatedAt: `2026-11-${day}T${hour}:${min}:${sec}+07:00`,
     status: 'active',
@@ -327,7 +328,7 @@ export const loginHeroStats = [
 ];
 
 export const profileDetails = {
-  student: { id: '2252001', fieldVi: 'Khoa học Máy tính', fieldEn: 'Computer Science', labelVi: 'Ngành', labelEn: 'Major', extra: '2022-2026' },
+  student: { id: mockStudentCode, fieldVi: 'Khoa học Máy tính', fieldEn: 'Computer Science', labelVi: 'Ngành', labelEn: 'Major', extra: '2022-2026' },
   teacher: { id: 'GV-0148', fieldVi: 'Khoa Khoa học Máy tính', fieldEn: 'Faculty of Computer Science', labelVi: 'Khoa', labelEn: 'Faculty', extra: 'Lecturer' },
 };
 
@@ -364,7 +365,7 @@ export const conversations: ConversationSummary[] = [
 export const conversationMessages: Record<string, ConversationMessage[]> = {
   'conv-co3093': [
     { id: 'msg-101', conversationId: 'conv-co3093', senderId: 'usr-teacher-1', senderName: 'Thầy Phạm An Vinh', body: 'Chào em, thầy đã xem phần trả lời của nhóm.', sentAt: '2026-11-15T10:30:00+07:00' },
-    { id: 'msg-102', conversationId: 'conv-co3093', senderId: 'usr-demo', senderName: 'Nguyễn Anh', body: 'Dạ nhóm em sẽ rà soát lại ạ.', sentAt: '2026-11-15T10:38:00+07:00' },
+    { id: 'msg-102', conversationId: 'conv-co3093', senderId: mockAccounts.student.id, senderName: mockAccounts.student.name, body: 'Dạ nhóm em sẽ rà soát lại ạ.', sentAt: '2026-11-15T10:38:00+07:00' },
     { id: 'msg-103', conversationId: 'conv-co3093', senderId: 'usr-teacher-1', senderName: 'Thầy Phạm An Vinh', body: 'Nhóm em kiểm tra lại câu hỏi số 2 nhé...', sentAt: '2026-11-15T10:45:00+07:00' },
   ],
   'conv-co3029': [

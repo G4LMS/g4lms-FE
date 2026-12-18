@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { roleHome } from '../features/auth/roleRoutes';
 import { useAuth } from '../features/auth/AuthContext';
 
 export default function ResetPasswordPage() {
@@ -32,13 +33,15 @@ export default function ResetPasswordPage() {
     try {
       const session = await api.changePassword({ currentPassword, newPassword: password });
       setUser({ ...session.user, accessToken: session.accessToken });
-      navigate(user.role === 'admin' ? '/admin' : user.role === 'teacher' ? '/teacher/courses' : '/home', { replace: true });
+      navigate(roleHome(session.user.role), { replace: true });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể cập nhật mật khẩu.');
     } finally {
       setBusy(false);
     }
   };
+
+  if (!user) return <Navigate to="/login" replace />;
 
   return (
     <main className="login-form-wrap">

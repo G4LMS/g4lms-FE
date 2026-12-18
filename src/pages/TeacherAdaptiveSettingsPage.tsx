@@ -32,6 +32,13 @@ export default function TeacherAdaptiveSettingsPage() {
 
   const [form, setForm] = useState<AdaptiveCourseSettings>(DEFAULT_SETTINGS);
   const [onboarding, setOnboarding] = useState<CourseOnboardingConfig | null>(null);
+  const [onboardingRetry, setOnboardingRetry] = useState(0);
+  const { data: onboardingData, loading: onboardingLoading, error: onboardingLoadError } = useAsync(
+    () => api.getCourseOnboardingConfig(courseId), [courseId, onboardingRetry],
+  );
+  const [savingOnboarding, setSavingOnboarding] = useState(false);
+  const [onboardingError, setOnboardingError] = useState('');
+  const [onboardingSaved, setOnboardingSaved] = useState(false);
   const [newDiagPrompt, setNewDiagPrompt] = useState('');
   const [newDiagOpt1, setNewDiagOpt1] = useState('');
   const [newDiagOpt2, setNewDiagOpt2] = useState('');
@@ -44,9 +51,8 @@ export default function TeacherAdaptiveSettingsPage() {
   }, [loaded]);
 
   useEffect(() => {
-    if (!courseId) return;
-    api.getCourseOnboardingConfig(courseId).then(setOnboarding).catch(() => null);
-  }, [courseId]);
+    setOnboarding(onboardingData);
+  }, [onboardingData]);
 
   const courseName = courses?.find((c) => c.id === courseId)?.title ?? courseId;
 
@@ -75,15 +81,34 @@ export default function TeacherAdaptiveSettingsPage() {
     try {
       const saved = await api.saveAdaptiveSettings(courseId, form);
       setForm(saved);
-      if (onboarding) {
-        const savedOnboarding = await api.saveCourseOnboardingConfig(courseId, onboarding);
-        setOnboarding(savedOnboarding);
-      }
-      setSavedMsg(isVi ? 'Đã lưu cấu hình học tập thích ứng & đánh giá đầu vào.' : 'Saved adaptive learning & onboarding settings.');
+      setSavedMsg(isVi ? 'Đã lưu cấu hình học tập thích ứng.' : 'Saved adaptive learning settings.');
     } catch (reason) {
       setSaveErr(reason instanceof Error ? reason.message : 'Không thể lưu cấu hình.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveOnboarding = async () => {
+    if (!onboarding || savingOnboarding) return;
+    setOnboardingError('');
+    setOnboardingSaved(false);
+    if (onboarding.surveyEnabled && !onboarding.surveyTitle.trim()) {
+      setOnboardingError('Nhập tiêu đề khảo sát trước khi lưu.');
+      return;
+    }
+    if (onboarding.diagnosticEnabled && onboarding.diagnosticQuestions.length === 0) {
+      setOnboardingError('Thêm ít nhất một câu hỏi khi bật bài chẩn đoán.');
+      return;
+    }
+    setSavingOnboarding(true);
+    try {
+      setOnboarding(await api.saveCourseOnboardingConfig(courseId, onboarding));
+      setOnboardingSaved(true);
+    } catch (reason) {
+      setOnboardingError(reason instanceof Error ? reason.message : 'Không thể lưu đánh giá đầu vào.');
+    } finally {
+      setSavingOnboarding(false);
     }
   };
 
@@ -104,7 +129,7 @@ export default function TeacherAdaptiveSettingsPage() {
             <button type="button" className="btn btn-outline sm" onClick={() => navigate(`/teacher/courses/${courseId}/content`)}>
               {isVi ? 'Quay lại Nội dung' : 'Back to Content'}
             </button>
-            <button type="button" className="btn btn-primary sm" disabled={saving || loading} onClick={() => void handleSave()}>
+            <button type="button" className="btn btn-primary sm" disabled={saving || loading || Boolean(error) || !loaded} onClick={() => void handleSave()}>
               <Save size={13} /> {saving ? (isVi ? 'Đang lưu...' : 'Saving...') : (isVi ? 'Lưu cấu hình' : 'Save settings')}
             </button>
           </div>
@@ -204,10 +229,15 @@ export default function TeacherAdaptiveSettingsPage() {
           </section>
         )}
 
-        {!loading && onboarding && (
+        {onboardingLoading && <p role="status">Đang tải cấu hình đánh giá đầu vào…</p>}
+        {onboardingLoadError && <div>
+          <p className="form-error" role="alert">{onboardingLoadError.message}</p>
+          <button type="button" className="btn btn-outline sm" onClick={() => setOnboardingRetry((value) => value + 1)}>Tải lại đánh giá đầu vào</button>
+        </div>}
+        {!onboardingLoading && !onboardingLoadError && onboarding && (
           <section className="admin-card" style={{ padding: 18, maxWidth: 720, marginTop: 16 }}>
             <h2 style={{ fontSize: 14, marginBottom: 10 }}>
-              {isVi ? 'Thiết lập thu thập thông tin & đánh giá đầu vào (UC-CC-02)' : 'Onboarding Survey & Diagnostic Setup'}
+              {isVi ? 'Thiết lập thu thập thông tin & đánh giá đầu vào (UC-EV-01)' : 'Onboarding Survey & Diagnostic Setup'}
             </h2>
             <div style={{ display: 'grid', gap: 10 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
@@ -324,6 +354,11 @@ export default function TeacherAdaptiveSettingsPage() {
                 </div>
               )}
             </div>
+            {onboardingError && <p className="form-error" role="alert">{onboardingError}</p>}
+            {onboardingSaved && <p className="admin-success" role="status">Đã lưu cấu hình đánh giá đầu vào.</p>}
+            <button type="button" className="btn btn-primary sm" disabled={savingOnboarding} onClick={() => void saveOnboarding()}>
+              <Save size={13} /> {savingOnboarding ? 'Đang lưu…' : 'Lưu đánh giá đầu vào'}
+            </button>
           </section>
         )}
       </main>

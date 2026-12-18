@@ -36,6 +36,7 @@ import type {
 } from '../../types';
 
 export interface CreateDraftLessonInput {
+  week?: number;
   title: string;
   content: string;
   level: 'topic' | 'lesson';
@@ -612,6 +613,7 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
   const [newContent, setNewContent] = useState('');
   const [newLevel, setNewLevel] = useState<'lesson' | 'topic'>('lesson');
   const [newOutcome, setNewOutcome] = useState('');
+  const [newWeek, setNewWeek] = useState('');
   const [newDuration, setNewDuration] = useState('');
   const [newLoCodes, setNewLoCodes] = useState<string[]>([]);
   const [newAliases, setNewAliases] = useState('');
@@ -745,6 +747,7 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
       setNewLevel('lesson');
       setNewOutcome('');
       setNewDuration('');
+    setNewWeek('');
       setNewLoCodes([]);
       setNewAliases('');
       setNewSlideId('');
@@ -2368,6 +2371,10 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
           </label>
 
           <label className="n4j-field">
+            <span>Tuần dự kiến</span>
+            <input type="number" min={1} step={1} value={newWeek} onChange={(event) => setNewWeek(event.target.value)} />
+          </label>
+          <label className="n4j-field">
             <span>Mục tiêu đạt được (Outcome)</span>
             <input
               value={newOutcome}
@@ -2422,12 +2429,14 @@ export function Neo4jDraftGraph(props: Neo4jDraftGraphProps) {
               className="btn btn-primary btn-sm"
               disabled={props.busy || !newTitle.trim()}
               onClick={async () => {
+                if (newWeek && (!Number.isSafeInteger(Number(newWeek)) || Number(newWeek) < 1)) return;
                 await props.onCreateLesson?.({
                   title: newTitle.trim(),
                   content: newContent.trim() || newTitle.trim(),
                   level: newLevel,
                   loCodes: newLoCodes,
                   outcome: newOutcome.trim() || undefined,
+                  week: newWeek ? Number(newWeek) : undefined,
                   durationMin: newDuration ? Number(newDuration) : undefined,
                   aliases: newAliases
                     .split(',')

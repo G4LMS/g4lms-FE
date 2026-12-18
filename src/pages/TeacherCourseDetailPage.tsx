@@ -14,8 +14,8 @@ const TABS = [
   ['students', 'Học viên'],
 ] as const;
 
-export default function TeacherCourseDetailPage() {
-  const { courseId = '', tab = 'content' } = useParams();
+export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'students' | 'grades' }) {
+  const { courseId = '' } = useParams();
   const nav = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialNodeId = searchParams.get('nodeId');
@@ -48,30 +48,6 @@ export default function TeacherCourseDetailPage() {
   const [gradeMessage, setGradeMessage] = useState('');
   const [gradeError, setGradeError] = useState('');
   const [savingGrade, setSavingGrade] = useState(false);
-
-  const defaultWeights = { midterm: 25, project: 20, final: 45, attendance: 10 };
-  const [weights, setWeights] = useState(() => {
-    try {
-      const raw = localStorage.getItem(`g4lms.gradeWeights.${courseId}`);
-      if (raw) return { ...defaultWeights, ...(JSON.parse(raw) as typeof defaultWeights) };
-    } catch { /* ignore */ }
-    return defaultWeights;
-  });
-  const [weightDraft, setWeightDraft] = useState(weights);
-  const [editingWeights, setEditingWeights] = useState(false);
-
-  const computeTotal = (row: TeacherGradeRow): number | null => {
-    if (row.midterm == null || row.project == null || row.final == null || row.attendance == null) {
-      return row.totalScore;
-    }
-    return Number((
-      (row.midterm * weights.midterm +
-        row.project * weights.project +
-        row.final * weights.final +
-        row.attendance * weights.attendance) /
-      100
-    ).toFixed(1));
-  };
 
   useEffect(() => {
     if (gradebookData) setGradebook(gradebookData);
@@ -162,6 +138,8 @@ export default function TeacherCourseDetailPage() {
         {tab === 'content' && (
           <div className="teacher-content-workspace-wrap">
             <div className="teacher-activity-strip" aria-label={isVi ? 'Hoạt động môn học' : 'Course activities'}>
+              <Link to={`/teacher/courses/${courseId}/assignments`}>{isVi ? 'Bài tập' : 'Assignments'}</Link>
+              <Link to={`/teacher/courses/${courseId}/quizzes`}>{isVi ? 'Kiểm tra' : 'Quizzes'}</Link>
               <Link to={`/teacher/courses/${courseId}/announcements`}>
                 <Bell size={15} /> {isVi ? 'Quản lý Thông báo' : 'Manage Announcements'} <ChevronRight size={13} />
               </Link>
@@ -200,6 +178,9 @@ export default function TeacherCourseDetailPage() {
                 <strong>
                   {isVi ? 'Học viên' : 'Students'} · {roster.length}
                 </strong>
+                <Link className="btn btn-outline sm" to={`/teacher/courses/${courseId}/analytics`}>
+                  {isVi ? 'Phân tích lớp' : 'Class analytics'}
+                </Link>
                 <div className="tabs-pill" style={{ marginLeft: 8 }}>
                   <button
                     type="button"
@@ -423,74 +404,6 @@ export default function TeacherCourseDetailPage() {
 
             {studentSubTab === 'gradebook' && (
               <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: '8px 0 12px' }}>
-              <span className="muted-s">
-                {isVi
-                  ? `Trọng số hiện tại: Giữa kỳ ${weights.midterm}% · BTL ${weights.project}% · Cuối kỳ ${weights.final}% · Điểm danh ${weights.attendance}%`
-                  : `Weights: Midterm ${weights.midterm}% · Project ${weights.project}% · Final ${weights.final}% · Attendance ${weights.attendance}%`}
-              </span>
-              <button
-                type="button"
-                className="btn btn-outline sm"
-                onClick={() => {
-                  setWeightDraft(weights);
-                  setEditingWeights((v) => !v);
-                }}
-              >
-                <SlidersHorizontal size={13} /> {editingWeights ? (isVi ? 'Đóng chỉnh trọng số' : 'Close weights') : (isVi ? 'Chỉnh trọng số điểm' : 'Edit grade weights')}
-              </button>
-            </div>
-
-            {editingWeights && (
-              <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line)', background: 'var(--bg)', marginBottom: 12, display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
-                {(
-                  [
-                    ['midterm', isVi ? 'Giữa kỳ (%)' : 'Midterm (%)'],
-                    ['project', isVi ? 'BTL (%)' : 'Project (%)'],
-                    ['final', isVi ? 'Cuối kỳ (%)' : 'Final (%)'],
-                    ['attendance', isVi ? 'Điểm danh (%)' : 'Attendance (%)'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label key={key} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 600 }}>
-                    <span>{label}</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={weightDraft[key]}
-                      onChange={(e) => setWeightDraft((w) => ({ ...w, [key]: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }))}
-                      style={{ width: 82, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--line)', background: '#fff' }}
-                    />
-                  </label>
-                ))}
-                {(() => {
-                  const sum = weightDraft.midterm + weightDraft.project + weightDraft.final + weightDraft.attendance;
-                  return (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: sum === 100 ? 'var(--green)' : 'var(--red)' }}>
-                        Tổng: {sum}%
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-primary sm"
-                        disabled={sum !== 100}
-                        onClick={() => {
-                          setWeights(weightDraft);
-                          try {
-                            localStorage.setItem(`g4lms.gradeWeights.${courseId}`, JSON.stringify(weightDraft));
-                          } catch { /* ignore */ }
-                          setEditingWeights(false);
-                          setGradeMessage(isVi ? 'Đã cập nhật trọng số điểm và tính lại điểm tổng kết.' : 'Updated grade weights.');
-                        }}
-                      >
-                        {isVi ? 'Lưu trọng số' : 'Save weights'}
-                      </button>
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-
             {gradebookError && <p className="form-error" role="alert">{gradebookError.message}</p>}
             {gradeError && <p className="form-error" role="alert">{gradeError}</p>}
             {gradeMessage && <p className="admin-success" role="status">{gradeMessage}</p>}
@@ -502,10 +415,10 @@ export default function TeacherCourseDetailPage() {
                     <th>{isVi ? 'Mã SV' : 'Student ID'}</th>
                     <th>{isVi ? 'Họ tên' : 'Name'}</th>
                     <th>{isVi ? 'Quiz Khái niệm' : 'Concept Quizzes'}</th>
-                    <th>{isVi ? `Giữa kỳ (${weights.midterm}%)` : `Midterm (${weights.midterm}%)`}</th>
-                    <th>BTL ({weights.project}%)</th>
-                    <th>{isVi ? `Cuối kỳ (${weights.final}%)` : `Final (${weights.final}%)`}</th>
-                    <th>{isVi ? `Điểm danh (${weights.attendance}%)` : `Attendance (${weights.attendance}%)`}</th>
+                    <th>{isVi ? 'Giữa kỳ' : 'Midterm'}</th>
+                    <th>BTL</th>
+                    <th>{isVi ? 'Cuối kỳ' : 'Final'}</th>
+                    <th>{isVi ? 'Điểm danh' : 'Attendance'}</th>
                     <th>{isVi ? 'Tổng' : 'Total'}</th>
                     <th>{isVi ? 'Thao tác' : 'Action'}</th>
                   </tr>
@@ -593,7 +506,7 @@ export default function TeacherCourseDetailPage() {
                           )}
                         </td>
                         <td>
-                          <strong>{(() => { const t = computeTotal(student); return t === null ? '—' : t.toFixed(1); })()}</strong>
+                          <strong>{student.totalScore == null ? '—' : student.totalScore.toFixed(1)}</strong>
                         </td>
                         <td>
                           {isEditing ? (

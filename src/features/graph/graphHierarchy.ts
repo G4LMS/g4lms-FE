@@ -22,6 +22,10 @@ export interface EdgeStyle {
 
 export const NODE_STYLES: Record<string, NodeStyle> = {
   Course: { fill: '#FFE8A3', stroke: '#E5B84B', r: 42, vi: 'Môn học' },
+  AcademicMajor: { fill: '#FFE8A3', stroke: '#E5B84B', r: 42, vi: 'Ngành' },
+  AcademicProgram: { fill: '#DBEAFE', stroke: '#3B82F6', r: 36, vi: 'Chương trình' },
+  AcademicDepartment: { fill: '#A7E8C5', stroke: '#5CB88A', r: 34, vi: 'Bộ môn' },
+  AcademicSubject: { fill: '#A6D8FA', stroke: '#58A4D8', r: 30, vi: 'Học phần' },
   Chapter: { fill: '#DBEAFE', stroke: '#3B82F6', r: 36, vi: 'Chương' },
   LO: { fill: '#A7E8C5', stroke: '#5CB88A', r: 34, vi: 'Chuẩn đầu ra' },
   Assignment: { fill: '#FFB3AE', stroke: '#E0706A', r: 32, vi: 'Bài tập' },
@@ -33,6 +37,9 @@ export const NODE_STYLES: Record<string, NodeStyle> = {
 
 export const EDGE_STYLES: Record<string, EdgeStyle> = {
   PREREQUISITE: { color: '#46556f', w: 2, dash: '', arrow: true, dist: 130, str: 0.25, vi: 'Tiên quyết' },
+  PRIOR_STUDY: { color: '#46556f', w: 2, dash: '6 3', arrow: true, dist: 130, str: 0.25, vi: 'Học trước' },
+  SUPPORTING: { color: '#14837b', w: 1.6, dash: '3 4', arrow: true, dist: 150, str: 0.14, vi: 'Bổ trợ' },
+  COREQUISITE: { color: '#7a50a4', w: 1.6, dash: '5 4', arrow: false, dist: 150, str: 0.14, vi: 'Song hành' },
   PART_OF: { color: '#1f9d68', w: 2.5, dash: '', arrow: true, dist: 100, str: 0.42, vi: 'Là một phần của' },
   RELATED_TO: { color: '#8e98a8', w: 1.6, dash: '5 4', arrow: false, dist: 150, str: 0.14, vi: 'Liên quan' },
   DEVELOP: { color: '#9b6bd1', w: 1.8, dash: '', arrow: true, dist: 150, str: 0.22, vi: 'Góp phần đạt' },
@@ -687,13 +694,7 @@ export function extractChapterMeta(node: KnowledgeGraphNode): {
     return { key: clean, code: clean, name, sortOrder: 500 };
   }
 
-  const week = props.default_week ?? props.defaultWeek ?? props.week;
-  if (typeof week === 'number' && Number.isFinite(week)) {
-    const formatted = normalizeChapterLabel(week, titleStr);
-    return { key: `ch${week}`, code: formatted.code, name: formatted.name, sortOrder: week };
-  }
-
-  return { key: 'general', code: 'Tổng quan', name: 'Nội dung chung', sortOrder: 9999 };
+  return { key: 'general', code: 'Chưa rõ chương', name: titleStr || 'Chưa rõ chương', sortOrder: 9999 };
 }
 
 /**

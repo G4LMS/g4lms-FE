@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api } from '../../api/client';
+import { api, getStoredUser, storeUser } from '../../api/client';
 import type { User } from '../../types';
 
 interface AuthState {
@@ -17,27 +17,16 @@ const Ctx = createContext<AuthState>({
   loading: false,
   authError: '',
 });
-const KEY = 'g4lms.user';
-
-function load(): User | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? JSON.parse(raw) as User : null;
-  } catch {
-    return null;
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUserState] = useState<User | null>(load);
+  const [user, setUserState] = useState<User | null>(getStoredUser);
 
   useEffect(() => {
     const clearExpiredSession = () => {
-      localStorage.removeItem(KEY);
+      storeUser(null);
       setUserState(null);
     };
     const syncRefreshedUser = () => {
-      setUserState(load());
+      setUserState(getStoredUser());
     };
     window.addEventListener('g4lms:unauthorized', clearExpiredSession);
     window.addEventListener('g4lms:user-updated', syncRefreshedUser);
@@ -50,8 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setUser = (nextUser: User | null) => {
     setUserState(nextUser);
     try {
-      if (nextUser) localStorage.setItem(KEY, JSON.stringify(nextUser));
-      else localStorage.removeItem(KEY);
+      storeUser(nextUser);
     } catch (error) {
       console.error('Unable to persist the signed-in user:', error);
     }

@@ -16,7 +16,9 @@ import {
 } from './graphHierarchy';
 import { KnowledgeGraphCanvas } from './KnowledgeGraphCanvas';
 
-type LearningState = 'mastered' | 'learning' | 'remedial' | 'unlearned' | 'locked';
+import { canOpenStep, stepState } from './studentLearningPath';
+
+type LearningState = ReturnType<typeof stepState>;
 
 interface Props {
   courseId: string;
@@ -31,7 +33,7 @@ interface Props {
 const STATE_LABEL: Record<LearningState, string> = {
   mastered: 'Đã vững',
   learning: 'Đang học',
-  remedial: 'Cần ôn',
+  unavailable: 'Chưa có trạng thái',
   unlearned: 'Chưa học',
   locked: 'Khóa tiên quyết',
 };
@@ -39,7 +41,7 @@ const STATE_LABEL: Record<LearningState, string> = {
 function StateIcon({ state }: { state: LearningState }) {
   if (state === 'mastered') return <Check size={15} />;
   if (state === 'learning') return <LoaderCircle size={15} />;
-  if (state === 'remedial') return <AlertCircle size={15} />;
+  if (state === 'unavailable') return <AlertCircle size={15} />;
   if (state === 'locked') return <Lock size={14} />;
   return <BookOpen size={14} />;
 }
@@ -92,61 +94,9 @@ export function StudentRelationMap({
     [chapters],
   );
 
-  const learningStateMap = useMemo(() => {
-    const map = new Map<string, LearningState>();
-    const prereqSources = new Map<string, string[]>();
-
-    for (const e of data.edges) {
-      if (e.type === 'PREREQUISITE' && (e.properties ?? {}).strength !== 'soft') {
-        const arr = prereqSources.get(e.target) ?? [];
-        arr.push(e.source);
-        prereqSources.set(e.target, arr);
-      }
-    }
-
-    let hasLearning = false;
-    for (const node of studyNodes) {
-      const p = (node.properties ?? {}) as Record<string, unknown>;
-      const ls = String(p.learning_state ?? p.learningState ?? '');
-      const masteryVal = typeof p.mastery === 'number' ? p.mastery : null;
-
-      if (ls === 'mastered' || (masteryVal !== null && masteryVal >= 70)) {
-        map.set(node.id, 'mastered');
-      } else if (ls === 'learning') {
-        hasLearning = true;
-        map.set(node.id, 'learning');
-      } else if (
-        ls === 'remedial' ||
-        p.status === 'proposed' ||
-        p.status === 'pending_review'
-      ) {
-        map.set(node.id, 'remedial');
-      } else if (ls === 'locked') {
-        map.set(node.id, 'locked');
-      } else {
-        map.set(node.id, 'unlearned');
-      }
-    }
-
-    for (const node of studyNodes) {
-      const cur = map.get(node.id);
-      if (!cur || cur === 'mastered' || cur === 'learning') continue;
-      const reqs = prereqSources.get(node.id) ?? [];
-      if (reqs.some((srcId) => map.get(srcId) !== 'mastered')) {
-        map.set(node.id, 'locked');
-      }
-    }
-
-    if (!hasLearning) {
-      const firstOpen =
-        studyNodes.find((n) => map.get(n.id) === 'unlearned') ??
-        studyNodes.find((n) => map.get(n.id) !== 'locked') ??
-        studyNodes[0];
-      if (firstOpen && map.get(firstOpen.id) !== 'locked') map.set(firstOpen.id, 'learning');
-    }
-
-    return map;
-  }, [studyNodes, data.edges]);
+  const learningStateMap = useMemo(() => new Map(studyNodes.map((node) => [
+    node.id, stepState(String(node.properties?.learning_state ?? '')),
+  ])), [studyNodes]);
 
   const defaultNodeId = useMemo(() => {
     const learning = studyNodes.find(
@@ -264,7 +214,7 @@ export function StudentRelationMap({
       const localRelatedList: KnowledgeGraphNode[] = [];
 
       for (const e of data.edges) {
-        if (e.type === 'PREREQUISITE') {
+        if (e.type === 'PREREQUISITE' && e.properties?.strength !== 'soft') {
           if (e.target === activeNode.id) {
             const src = studyById.get(e.source);
             if (!src) continue;
@@ -289,6 +239,7 @@ export function StudentRelationMap({
             }
           }
         } else if (
+          (e.type === 'PREREQUISITE' && e.properties?.strength === 'soft') ||
           e.type === 'RELATED_TO' ||
           e.type === 'DEVELOP' ||
           e.type === 'ASSESS'
@@ -618,7 +569,7 @@ export function StudentRelationMap({
 
                   {localBefore.length > 0 ? (
                     localBefore.map((node, index) => {
-                      const st = learningStateMap.get(node.id) ?? 'unlearned';
+                      const st = learningStateMap.get(node.id) ?? 'unavailable';
                       return (
                         <button
                           key={node.id}
@@ -658,7 +609,7 @@ export function StudentRelationMap({
 
                   {(() => {
                     const st =
-                      learningStateMap.get(activeNode.id) ?? 'unlearned';
+                      learningStateMap.get(activeNode.id) ?? 'unavailable';
                     return (
                       <div
                         className="relation-node relation-node-center"
@@ -678,20 +629,20 @@ export function StudentRelationMap({
                         <button
                           type="button"
                           className="relation-learn-btn"
-                          disabled={st === 'locked'}
-                          title={st === 'locked' ? 'Cần hoàn thành bài tiên quyết trước' : 'Vào học bài này'}
+                          disabled={!canOpenStep(st)}
+                          title={canOpenStep(st) ? 'Vào học bài này' : String(activeNode.properties?.step_reason ?? STATE_LABEL[st])}
                           onClick={() => onStartLearning(activeNode.id)}
                         >
-                          {st === 'locked' ? 'Đang khóa' : 'Học'} <ArrowRight size={12} />
+                          {canOpenStep(st) ? 'Học' : STATE_LABEL[st]} <ArrowRight size={12} />
                         </button>
-                        <small>{STATE_LABEL[st]}</small>
+                        <small>{STATE_LABEL[st]}{typeof activeNode.properties?.week === 'number' && ` · Tuần ${activeNode.properties.week}`}</small>
                       </div>
                     );
                   })()}
 
                   {localAfter.length > 0 ? (
                     localAfter.map((node, index) => {
-                      const st = learningStateMap.get(node.id) ?? 'unlearned';
+                      const st = learningStateMap.get(node.id) ?? 'unavailable';
                       return (
                         <button
                           key={node.id}
@@ -734,7 +685,7 @@ export function StudentRelationMap({
                   )}
 
                   {localRelated.map((node, index) => {
-                    const st = learningStateMap.get(node.id) ?? 'unlearned';
+                    const st = learningStateMap.get(node.id) ?? 'unavailable';
                     return (
                       <button
                         key={node.id}

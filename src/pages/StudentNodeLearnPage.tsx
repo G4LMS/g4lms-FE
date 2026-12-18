@@ -8,35 +8,45 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
 import { AppHeader } from '../features/layout/AppHeader';
 import { CourseIndexSidebar } from '../features/courses/CourseIndexSidebar';
-import { resolveRichConceptContent } from '../../mockdata/conceptDetails';
+import { canOpenStep, stepState } from '../features/graph/studentLearningPath';
 import type { Quiz } from '../types';
 
 type LearnTab = 'content' | 'exercises';
 
 export default function StudentNodeLearnPage() {
+  const { courseId, nodeId } = useParams();
+  return <StudentLesson key={JSON.stringify([courseId, nodeId])} />;
+}
+
+function StudentLesson() {
   const { courseId = '', nodeId = '' } = useParams();
-  const decodedNodeId = decodeURIComponent(nodeId);
+  const decodedNodeId = nodeId;
   const navigate = useNavigate();
   const { language } = useLanguage();
   const isVi = language === 'vi';
   const [tab, setTab] = useState<LearnTab>('content');
 
-  const { data: graphData, loading: kgLoading } = useAsync(
+  const [retry, setRetry] = useState(0);
+  const { data: graphData, loading: kgLoading, error: graphError } = useAsync(
     () => (courseId ? api.getKnowledgeGraph(courseId) : Promise.resolve(null)),
-    [courseId],
+    [courseId, retry],
   );
-  const { data: nodeDetail } = useAsync(
-    () => (decodedNodeId ? api.getNodeDetail(decodedNodeId).catch(() => null) : Promise.resolve(null)),
-    [decodedNodeId],
+  const { data: nodeDetail, loading: detailLoading, error: detailError } = useAsync(
+    () => decodedNodeId ? api.getNodeDetail(decodedNodeId) : Promise.resolve(null),
+    [decodedNodeId, retry],
   );
-  const { data: courseQuizzes } = useAsync<Quiz[]>(
-    () => (courseId ? api.getQuizzes(courseId, 'student').catch(() => []) : Promise.resolve([])),
-    [courseId],
+  const { data: path, loading: pathLoading, error: pathError } = useAsync(
+    () => api.getStudentLearningPath(courseId),
+    [courseId, retry],
+  );
+  const { data: courseQuizzes, loading: quizzesLoading, error: quizzesError } = useAsync<Quiz[]>(
+    () => (courseId ? api.getQuizzes(courseId, 'student') : Promise.resolve([])),
+    [courseId, retry],
   );
 
   const nodeModel = useMemo(() => {
@@ -89,29 +99,19 @@ export default function StudentNodeLearnPage() {
   type EvidenceItem = { slide_id?: string; slideId?: string; quote?: string };
   type DetailItem = { name?: string; evidence?: EvidenceItem[] };
   const rawEvidence = Array.isArray(props.evidence) ? (props.evidence as EvidenceItem[]) : [];
-  const rawDetails = Array.isArray(props.details) ? (props.details as DetailItem[]) : [];
-  const rawAspects = Array.isArray(props.aspects)
-    ? (props.aspects as Array<{ name?: string; slide_ids?: string[] }>)
-    : [];
 
-  const richFallback = useMemo(() => {
-    if (!nodeModel) return null;
-    if (rawEvidence.length > 0 || rawDetails.length > 0 || rawAspects.length > 0) return null;
-    return resolveRichConceptContent(
-      nodeModel.node.name,
-      nodeModel.node.description,
-      typeof props.outcome === 'string' ? props.outcome : undefined,
-    );
-  }, [nodeModel, rawEvidence.length, rawDetails.length, rawAspects.length, props.outcome]);
 
-  const evidenceList: EvidenceItem[] = rawEvidence.length > 0 ? rawEvidence : (richFallback?.evidence ?? []);
-
+  const evidenceList = rawEvidence;
   const authoredContents = nodeDetail?.contents ?? [];
 
   const contentBlocks = useMemo(() => {
+    const rawDetails = Array.isArray(props.details) ? (props.details as DetailItem[]) : [];
+    const rawAspects = Array.isArray(props.aspects)
+      ? (props.aspects as Array<{ name?: string; slide_ids?: string[] }>)
+      : [];
     const blocks: Array<{ title: string; body?: string; source?: string }> = [];
     if (authoredContents.length === 0) {
-      const detailsToUse: DetailItem[] = rawDetails.length > 0 ? rawDetails : (richFallback?.details ?? []);
+      const detailsToUse = rawDetails;
       detailsToUse.forEach((d) => {
         if (d.name) {
           const ev = d.evidence?.[0];
@@ -132,7 +132,7 @@ export default function StudentNodeLearnPage() {
       });
     }
     return blocks;
-  }, [authoredContents.length, rawDetails, rawAspects, richFallback]);
+  }, [authoredContents.length, props.details, props.aspects]);
 
   const matchingQuizzes = useMemo(() => {
     const list = courseQuizzes ?? [];
@@ -143,28 +143,25 @@ export default function StudentNodeLearnPage() {
         q.conceptId === decodedNodeId,
     );
     if (byIdOrConcept.length > 0) return byIdOrConcept;
-    const courseWide = list.filter((q) => !q.conceptId);
-    return courseWide;
+    return [];
   }, [courseQuizzes, nodeDetail?.quizIds, decodedNodeId]);
 
   const durationMin = props.duration_min ?? props.durationMin;
-  const defaultWeek = props.default_week ?? props.defaultWeek ?? props.week;
+  const step = path?.steps.find((item) => item.nodeId === decodedNodeId);
+  const state = step ? stepState(step.status) : 'unavailable';
+  const defaultWeek = step?.plannedWeek;
   const nodeName = nodeModel?.node.name ?? nodeDetail?.title ?? decodedNodeId;
-  const rawDesc = nodeModel?.node.description || '';
-  const nodeDesc =
-    richFallback && rawDesc.startsWith('Chủ đề trọng tâm #')
-      ? richFallback.description
-      : rawDesc;
-  const nodeOutcome = typeof props.outcome === 'string' && props.outcome ? props.outcome : richFallback?.outcome;
-  const sourceCitation =
-    evidenceList[0]?.slide_id ??
-    evidenceList[0]?.slideId ??
-    nodeModel?.explainNodes[0]?.name ??
-    `${courseId} · Slide bài giảng`;
-
-  const isMastered =
-    String(props.learning_state ?? props.learningState ?? '') === 'mastered' ||
-    (typeof props.mastery === 'number' && props.mastery >= 70);
+  const nodeDesc = nodeModel?.node.description || '';
+  const nodeOutcome = typeof props.outcome === 'string' ? props.outcome : undefined;
+  const sourceCitation = evidenceList[0]?.slide_id ?? evidenceList[0]?.slideId ?? nodeModel?.explainNodes[0]?.name;
+  const isMastered = state === 'mastered';
+  const accessError = detailError ?? pathError ?? graphError;
+  const pathIndex = path?.steps.findIndex((item) => item.nodeId === decodedNodeId) ?? -1;
+  const nextStep = pathIndex >= 0 ? path?.steps.slice(pathIndex + 1).find((item) => {
+    const nextState = stepState(item.status);
+    return nextState === 'unlearned' || nextState === 'learning';
+  }) : undefined;
+  const nextNode = graphData?.nodes.find((node) => node.id === nextStep?.nodeId);
 
   return (
     <div className="page course-detail-page">
@@ -185,20 +182,23 @@ export default function StudentNodeLearnPage() {
               <Clock size={11} style={{ marginRight: 4 }} /> {String(durationMin)} phút
             </span>
           )}
-          {(nodeDetail?.chapterTitle || typeof props.chapter_title === 'string' || defaultWeek != null) && (
+          {(nodeDetail?.chapterTitle || typeof props.chapter_title === 'string') && (
             <span className="pill-badge muted">
               {nodeDetail?.chapterTitle ||
-                (typeof props.chapter_title === 'string' && props.chapter_title.trim()) ||
-                `Chương ${String(defaultWeek)}`}
+                (typeof props.chapter_title === 'string' && props.chapter_title.trim())}
             </span>
           )}
         </div>
 
-        {kgLoading && !nodeModel ? (
-          <p className="muted">{isVi ? 'Đang tải bài học...' : 'Loading lesson...'}</p>
-        ) : !nodeModel && !nodeDetail ? (
+        {defaultWeek != null && <p className="muted-s">Tuần dự kiến {defaultWeek}</p>}
+        {kgLoading || detailLoading || pathLoading ? (
+          <p role="status" className="muted">{isVi ? 'Đang tải bài học…' : 'Loading lesson…'}</p>
+        ) : accessError || !nodeModel || !nodeDetail || !canOpenStep(state) ? (
           <div className="admin-card" style={{ padding: 20 }}>
-            <p className="muted">{isVi ? 'Không tìm thấy thông tin node này trong đồ thị.' : 'Node not found in graph.'}</p>
+            <p role="alert">{accessError instanceof ApiError && accessError.status === 404
+              ? 'Bài học không có trong phiên bản của lớp. Hãy mở lại từ lộ trình.'
+              : accessError?.message ?? step?.reason ?? 'Bài học chưa khả dụng trong lộ trình của lớp.'}</p>
+            <button type="button" className="btn btn-outline" onClick={() => setRetry((value) => value + 1)}>Thử lại</button>
           </div>
         ) : (
           <div>
@@ -220,18 +220,14 @@ export default function StudentNodeLearnPage() {
                     fontSize: 13,
                   }}
                 >
-                  <b>{isVi ? 'Điều kiện hoàn thành:' : 'Completion:'}</b>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--green)', fontWeight: 600 }}>
-                    <Check size={14} /> {isVi ? 'Xem nội dung' : 'View content'}
-                  </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: isMastered ? 'var(--green)' : 'var(--muted)', fontWeight: isMastered ? 600 : 400 }}>
-                    {isMastered ? <Check size={14} /> : <Circle size={13} />} {isVi ? `Đạt bài kiểm tra ≥ ${matchingQuizzes[0]?.passScorePct ?? 70}%` : `Pass quiz ≥ ${matchingQuizzes[0]?.passScorePct ?? 70}%`}
-                  </span>
-                  <span className="muted-s" style={{ marginLeft: 'auto' }}>
-                    {isMastered
-                      ? (isVi ? 'Đã hoàn thành & mở khóa bài tiếp theo' : 'Completed & unlocked next')
-                      : (isVi ? `Hệ thống tự động hoàn thành khi đạt ≥ ${matchingQuizzes[0]?.passScorePct ?? 70}%` : `Auto-completed when quiz ≥ ${matchingQuizzes[0]?.passScorePct ?? 70}%`)}
-                  </span>
+                  <b>{isMastered ? 'Đã hoàn thành' : 'Chưa hoàn thành'}</b>
+                  {!isMastered && (
+                    <details>
+                      <summary>Ghi nhận hoàn tất nội dung</summary>
+                      <p className="muted-s">Core LMS chưa cung cấp hợp đồng ghi nhận hoàn tất nội dung (S1). Trạng thái sẽ cập nhật khi máy chủ xác nhận.</p>
+                    </details>
+                  )}
+                  {matchingQuizzes[0]?.passScorePct != null && <span>Ngưỡng đạt bài kiểm tra: {matchingQuizzes[0].passScorePct}%</span>}
                 </div>
               </div>
 
@@ -447,7 +443,9 @@ export default function StudentNodeLearnPage() {
                     </p>
                   </div>
 
-                  {matchingQuizzes.length > 0 ? (
+                  {quizzesLoading ? <p role="status">Đang tải bài kiểm tra…</p> : quizzesError ? (
+                    <p role="alert">{quizzesError.message}</p>
+                  ) : matchingQuizzes.length > 0 ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {matchingQuizzes.map((qz) => (
                         <div
@@ -470,7 +468,7 @@ export default function StudentNodeLearnPage() {
                               <div style={{ fontSize: 13, color: 'var(--text)', marginTop: 2 }}>{qz.description}</div>
                             )}
                             <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>
-                              {qz.questions.length} câu hỏi · {qz.timeLimitMinutes} phút · Ngưỡng đạt ≥ {qz.passScorePct ?? 70}% · {isVi ? 'Không giới hạn số lần làm' : 'Unlimited attempts'}
+                              {qz.questions.length} câu hỏi · {qz.timeLimitMinutes} phút{qz.passScorePct != null && ` · Ngưỡng đạt ≥ ${qz.passScorePct}%`}
                             </div>
                           </div>
                           <button
@@ -503,13 +501,13 @@ export default function StudentNodeLearnPage() {
                   <span />
                 )}
 
-                {isMastered && nodeModel?.nextNodes[0] ? (
+                {nextNode ? (
                   <button
                     type="button"
                     className="btn btn-outline"
-                    onClick={() => navigate(`/courses/${courseId}/learn/${encodeURIComponent(nodeModel.nextNodes[0]!.id)}`)}
+                    onClick={() => navigate(`/courses/${courseId}/learn/${encodeURIComponent(nextNode.id)}`)}
                   >
-                    {isVi ? 'Hoạt động tiếp theo:' : 'Next:'} {nodeModel.nextNodes[0]!.name} ›
+                    {isVi ? 'Hoạt động tiếp theo:' : 'Next:'} {nextNode.name} ›
                   </button>
                 ) : (
                   <span />

@@ -6,6 +6,7 @@ import type { CourseOnboardingConfig, StudentOnboardingResult } from '../../type
 export function StudentOnboardingPanel({ courseId }: { courseId: string }) {
   const [config, setConfig] = useState<CourseOnboardingConfig | null>(null);
   const [result, setResult] = useState<StudentOnboardingResult | null>(null);
+  const [loadError, setLoadError] = useState('');
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<'survey' | 'diagnostic'>('survey');
   const [backgroundLevel, setBackgroundLevel] = useState('Đã có kiến thức nền cơ bản');
@@ -18,7 +19,7 @@ export function StudentOnboardingPanel({ courseId }: { courseId: string }) {
   useEffect(() => {
     let alive = true;
     Promise.all([
-      api.getCourseOnboardingConfig(courseId).catch(() => null),
+      api.getCourseOnboardingConfig(courseId),
       api.getStudentOnboardingResult(courseId).catch(() => null),
     ]).then(([cfg, res]) => {
       if (!alive) return;
@@ -27,12 +28,15 @@ export function StudentOnboardingPanel({ courseId }: { courseId: string }) {
         setStep(cfg.surveyEnabled ? 'survey' : 'diagnostic');
       }
       if (res) setResult(res);
+    }).catch((reason: unknown) => {
+      if (alive) setLoadError(reason instanceof Error ? reason.message : 'Không tải được cấu hình đầu vào.');
     });
     return () => {
       alive = false;
     };
   }, [courseId]);
 
+  if (loadError) return <p className="muted-s" role="status">Đánh giá đầu vào chưa khả dụng. {loadError}</p>;
   if (!config || (!config.surveyEnabled && !config.diagnosticEnabled)) {
     return null;
   }
@@ -61,7 +65,7 @@ export function StudentOnboardingPanel({ courseId }: { courseId: string }) {
     }
   };
 
-  if (result?.completed) {
+  if (result?.completed && !open) {
     return (
       <div className="admin-card" style={{ padding: '12px 16px', marginBottom: 14, borderLeft: '4px solid #16a34a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -91,7 +95,7 @@ export function StudentOnboardingPanel({ courseId }: { courseId: string }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <ClipboardCheck size={18} color="var(--primary)" />
           <div>
-            <b style={{ fontSize: 14 }}>Đánh giá đầu vào học phần (UC-UM-03)</b>
+            <b style={{ fontSize: 14 }}>Đánh giá đầu vào học phần</b>
             <p className="muted-s" style={{ margin: '2px 0 0' }}>
               {config.surveyEnabled
                 ? 'Hoàn thành khảo sát đầu khóa và bài kiểm tra chẩn đoán để tổng hợp hồ sơ lộ trình cá nhân.'

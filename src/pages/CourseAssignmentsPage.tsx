@@ -215,7 +215,7 @@ export default function CourseAssignmentsPage() {
             <span className="profile-kicker">{courseId}</span>
             <h1>{isVi ? (isTeacher ? 'Quản lý bài tập' : 'Bài tập và hạn nộp') : (isTeacher ? 'Manage assignments' : 'Assignments and deadlines')}</h1>
           </div>
-          <span className="assignment-count"><ClipboardList size={15} />{assignments.length}</span>
+          {!loading && !error && <span className="assignment-count"><ClipboardList size={15} />{assignments.length}</span>}
         </div>
 
         {actionError && <p className="form-error" role="alert">{actionError}</p>}
@@ -225,6 +225,7 @@ export default function CourseAssignmentsPage() {
 
         {isTeacher && (
           <form className="assignment-create-card" onSubmit={saveAssignment}>
+            <p className="muted-s">Liên kết bài tập với thành phần điểm chính thức đang chờ hợp đồng Core LMS.</p>
             <h2>{editingAssignment ? (isVi ? 'Chỉnh sửa bài tập' : 'Edit assignment') : (isVi ? 'Tạo bài tập' : 'Create assignment')}</h2>
             <label>
               {isVi ? 'Tên bài tập' : 'Title'}
