@@ -1,22 +1,63 @@
 import {
   ArrowLeft,
+  BookOpen,
   Check,
-  Circle,
+  CheckCircle2,
   ClipboardList,
   Clock,
+  Copy,
   FileText,
+  Lock,
+  PlayCircle,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, USE_MOCK_API } from '../api/client';
 import { useAsync } from '../features/common/useAsync';
+import { SafeVideoPlayer } from '../features/common/SafeVideoPlayer';
 import { useLanguage } from '../features/i18n/LanguageContext';
 import { AppHeader } from '../features/layout/AppHeader';
 import { CourseIndexSidebar } from '../features/courses/CourseIndexSidebar';
 import { canOpenStep, stepState } from '../features/graph/studentLearningPath';
+import { isLessonCompletedMock, markLessonCompletedMock } from '../../mockdata/microLearningFixtures';
 import type { Quiz } from '../types';
 
-type LearnTab = 'content' | 'exercises';
+type LearnTab = 'video' | 'content' | 'exercises';
+
+function RichLessonBody({ text }: { text: string }) {
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const parts = text.split(/(```[\s\S]*?```)/g);
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      {parts.map((part, idx) => {
+        if (part.startsWith('```') && part.endsWith('```')) {
+          const inner = part.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '');
+          return (
+            <div key={idx} className="learn-code-block">
+              <button
+                type="button"
+                className="btn btn-outline sm learn-code-copy"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(inner);
+                  setCopiedIdx(idx);
+                  setTimeout(() => setCopiedIdx(null), 1500);
+                }}
+              >
+                <Copy size={12} /> {copiedIdx === idx ? 'Đã chép' : 'Sao chép'}
+              </button>
+              <pre><code>{inner}</code></pre>
+            </div>
+          );
+        }
+        return part.trim() ? (
+          <div key={idx} style={{ fontSize: 14.5, color: 'var(--text)', lineHeight: 1.72, whiteSpace: 'pre-wrap' }}>
+            {part.trim()}
+          </div>
+        ) : null;
+      })}
+    </div>
+  );
+}
 
 export default function StudentNodeLearnPage() {
   const { courseId, nodeId } = useParams();
@@ -30,6 +71,23 @@ function StudentLesson() {
   const { language } = useLanguage();
   const isVi = language === 'vi';
   const [tab, setTab] = useState<LearnTab>('content');
+  const [readProgress, setReadProgress] = useState(0);
+  const [markedDoneMock, setMarkedDoneMock] = useState(() =>
+    USE_MOCK_API ? isLessonCompletedMock(courseId, decodedNodeId) : false,
+  );
+  const [completionNotice, setCompletionNotice] = useState('');
+
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const total = doc.scrollHeight - doc.clientHeight;
+      if (total <= 0) setReadProgress(100);
+      else setReadProgress(Math.min(100, Math.round((window.scrollY / total) * 100)));
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const [retry, setRetry] = useState(0);
   const { data: graphData, loading: kgLoading, error: graphError } = useAsync(
@@ -103,6 +161,14 @@ function StudentLesson() {
 
   const evidenceList = rawEvidence;
   const authoredContents = nodeDetail?.contents ?? [];
+  const videoItems = useMemo(
+    () => authoredContents.filter((c) => c.role === 'video' && Boolean(c.url)),
+    [authoredContents],
+  );
+  const readingItems = useMemo(
+    () => authoredContents.filter((c) => c.role !== 'video'),
+    [authoredContents],
+  );
 
   const contentBlocks = useMemo(() => {
     const rawDetails = Array.isArray(props.details) ? (props.details as DetailItem[]) : [];
@@ -147,6 +213,7 @@ function StudentLesson() {
   }, [courseQuizzes, nodeDetail?.quizIds, decodedNodeId]);
 
   const durationMin = props.duration_min ?? props.durationMin;
+  const bloomLevel = props.bloom_level ?? props.bloomLevel;
   const step = path?.steps.find((item) => item.nodeId === decodedNodeId);
   const state = step ? stepState(step.status) : 'unavailable';
   const defaultWeek = step?.plannedWeek;
@@ -154,7 +221,7 @@ function StudentLesson() {
   const nodeDesc = nodeModel?.node.description || '';
   const nodeOutcome = typeof props.outcome === 'string' ? props.outcome : undefined;
   const sourceCitation = evidenceList[0]?.slide_id ?? evidenceList[0]?.slideId ?? nodeModel?.explainNodes[0]?.name;
-  const isMastered = state === 'mastered';
+  const isMastered = state === 'mastered' || (USE_MOCK_API && markedDoneMock);
   const accessError = detailError ?? pathError ?? graphError;
   const pathIndex = path?.steps.findIndex((item) => item.nodeId === decodedNodeId) ?? -1;
   const nextStep = pathIndex >= 0 ? path?.steps.slice(pathIndex + 1).find((item) => {
@@ -162,12 +229,38 @@ function StudentLesson() {
     return nextState === 'unlearned' || nextState === 'learning';
   }) : undefined;
   const nextNode = graphData?.nodes.find((node) => node.id === nextStep?.nodeId);
+  const hasAnyLessonMaterial =
+    videoItems.length > 0 ||
+    readingItems.length > 0 ||
+    Boolean(nodeDesc) ||
+    contentBlocks.length > 0 ||
+    (nodeModel?.explainNodes.length ?? 0) > 0;
+
+  const handleMarkCompleted = () => {
+    if (USE_MOCK_API) {
+      markLessonCompletedMock(courseId, decodedNodeId);
+      setMarkedDoneMock(true);
+      const unlockedNames = (nodeModel?.nextNodes ?? []).map((n) => n.name).join(', ');
+      setCompletionNotice(
+        unlockedNames
+          ? `Đã ghi nhận hoàn thành bài học (mock). Các khái niệm phụ thuộc tiếp theo: ${unlockedNames}.`
+          : 'Đã ghi nhận hoàn thành bài học trong phiên mock.',
+      );
+      setRetry((v) => v + 1);
+      return;
+    }
+    // TODO(BE-CONTRACT): Replace with Core LMS lesson-completion endpoint (FR05.3) when available.
+    setCompletionNotice('Core LMS chưa cung cấp endpoint đánh dấu hoàn tất bài không có Quiz (S1).');
+  };
 
   return (
     <div className="page course-detail-page">
       <AppHeader />
+      <div className="reading-progress-bar" aria-hidden="true">
+        <div className="reading-progress-fill" style={{ width: `${readProgress}%` }} />
+      </div>
       <CourseIndexSidebar courseId={courseId} role="student" activeItemId={decodedNodeId} />
-      <main className="container course-detail-content" style={{ maxWidth: 1040 }}>
+      <main className="container course-detail-content learn-reading-col">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -188,17 +281,45 @@ function StudentLesson() {
                 (typeof props.chapter_title === 'string' && props.chapter_title.trim())}
             </span>
           )}
+          {bloomLevel != null && (
+            <span className="pill-badge">Bloom: {String(bloomLevel)}</span>
+          )}
         </div>
 
         {defaultWeek != null && <p className="muted-s">Tuần dự kiến {defaultWeek}</p>}
         {kgLoading || detailLoading || pathLoading ? (
           <p role="status" className="muted">{isVi ? 'Đang tải bài học…' : 'Loading lesson…'}</p>
         ) : accessError || !nodeModel || !nodeDetail || !canOpenStep(state) ? (
-          <div className="admin-card" style={{ padding: 20 }}>
-            <p role="alert">{accessError instanceof ApiError && accessError.status === 404
-              ? 'Bài học không có trong phiên bản của lớp. Hãy mở lại từ lộ trình.'
-              : accessError?.message ?? step?.reason ?? 'Bài học chưa khả dụng trong lộ trình của lớp.'}</p>
-            <button type="button" className="btn btn-outline" onClick={() => setRetry((value) => value + 1)}>Thử lại</button>
+          <div className="admin-card" style={{ padding: 20, display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--red)' }}>
+              <Lock size={16} />
+              <strong>
+                {accessError instanceof ApiError && accessError.status === 404
+                  ? 'Bài học không có trong phiên bản của lớp. Hãy mở lại từ lộ trình.'
+                  : accessError?.message ?? step?.reason ?? 'Bài học đang khóa hoặc chưa khả dụng trong lộ trình.'}
+              </strong>
+            </div>
+            {(nodeModel?.prereqNodes.length ?? 0) > 0 && (
+              <div>
+                <p className="muted-s" style={{ marginBottom: 6 }}>Kiến thức nền / tiên quyết liên quan:</p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {nodeModel?.prereqNodes.map((pre) => (
+                    <button
+                      key={pre.id}
+                      type="button"
+                      className="btn btn-outline sm"
+                      onClick={() => navigate(`/courses/${courseId}/learn/${encodeURIComponent(pre.id)}`)}
+                    >
+                      Học: {pre.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-outline sm" onClick={() => setRetry((value) => value + 1)}>Thử lại</button>
+              <button type="button" className="btn btn-primary sm" onClick={() => navigate(`/courses/${courseId}/graph`)}>Về lộ trình hiện hành</button>
+            </div>
           </div>
         ) : (
           <div>
@@ -211,44 +332,81 @@ function StudentLesson() {
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 16,
+                    gap: 12,
                     flexWrap: 'wrap',
-                    padding: '9px 14px',
+                    padding: '10px 14px',
                     borderRadius: 8,
-                    background: '#f4f7f9',
-                    border: '1px solid var(--line)',
+                    background: isMastered ? 'var(--green-soft)' : 'var(--surface-subtle)',
+                    border: `1px solid ${isMastered ? 'var(--green-border)' : 'var(--line)'}`,
                     fontSize: 13,
                   }}
                 >
-                  <b>{isMastered ? 'Đã hoàn thành' : 'Chưa hoàn thành'}</b>
-                  {!isMastered && (
-                    <details>
-                      <summary>Ghi nhận hoàn tất nội dung</summary>
-                      <p className="muted-s">Core LMS chưa cung cấp hợp đồng ghi nhận hoàn tất nội dung (S1). Trạng thái sẽ cập nhật khi máy chủ xác nhận.</p>
-                    </details>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: isMastered ? 'var(--green)' : 'var(--ink)' }}>
+                    {isMastered ? <CheckCircle2 size={15} /> : <BookOpen size={15} />}
+                    {isMastered ? 'Đã hoàn thành' : 'Đang học'}
+                  </span>
+                  {matchingQuizzes[0]?.passScorePct != null && (
+                    <span className="pill-badge">Ngưỡng đạt Quiz: {matchingQuizzes[0].passScorePct}%</span>
                   )}
-                  {matchingQuizzes[0]?.passScorePct != null && <span>Ngưỡng đạt bài kiểm tra: {matchingQuizzes[0].passScorePct}%</span>}
+                  {!isMastered && matchingQuizzes.length === 0 && (
+                    <button type="button" className="btn btn-primary sm" onClick={handleMarkCompleted}>
+                      <Check size={13} /> Đánh dấu hoàn thành bài học
+                    </button>
+                  )}
                 </div>
+                {completionNotice && (
+                  <p className="admin-success" role="status" style={{ marginTop: 8 }}>{completionNotice}</p>
+                )}
               </div>
 
               <div className="tabs-pill course-detail-tabs" style={{ marginBottom: 14 }}>
+                {videoItems.length > 0 && (
+                  <button className={tab === 'video' ? 'on' : ''} onClick={() => setTab('video')}>
+                    <PlayCircle size={14} /> Video ({videoItems.length})
+                  </button>
+                )}
                 <button className={tab === 'content' ? 'on' : ''} onClick={() => setTab('content')}>
-                  <FileText size={14} /> {isVi ? 'Nội dung' : 'Content'}
+                  <FileText size={14} /> {isVi ? 'Đọc bài' : 'Content'}
                 </button>
                 <button className={tab === 'exercises' ? 'on' : ''} onClick={() => setTab('exercises')}>
-                  <ClipboardList size={14} /> {isVi ? 'Bài tập' : 'Exercises'}
+                  <ClipboardList size={14} /> {isVi ? `Quiz (${matchingQuizzes.length})` : `Exercises (${matchingQuizzes.length})`}
                 </button>
               </div>
 
+              {tab === 'video' && (
+                <div className="admin-card" style={{ padding: 22, display: 'grid', gap: 18 }}>
+                  {videoItems.map((vid) => (
+                    <section key={vid.id} style={{ display: 'grid', gap: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <h2 style={{ fontSize: 16, margin: 0 }}>{vid.title}</h2>
+                      </div>
+                      <SafeVideoPlayer
+                        url={vid.url || ''}
+                        title={vid.title}
+                        transcript={vid.bodyText ?? undefined}
+                      />
+                    </section>
+                  ))}
+                </div>
+              )}
+
               {tab === 'content' && (
                 <div className="admin-card" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 20 }}>
-                  {/* Nội dung chính của bài học (tổng hợp trực tiếp từ mô tả & nội dung trích dẫn) */}
+                  {!hasAnyLessonMaterial ? (
+                    <div className="proposal-card" role="status">
+                      <strong>Chưa có học liệu cho khái niệm này</strong>
+                      <p className="muted-s">Giảng viên chưa bổ sung video hoặc nội dung đọc cho bài học này.</p>
+                    </div>
+                  ) : null}
+                  {/* Nội dung chính của bài học */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                       <h2 style={{ fontSize: 17, margin: 0 }}>{isVi ? 'Nội dung bài học' : 'Lesson content'}</h2>
-                      <span className="pill-badge muted" style={{ fontSize: 12 }}>
-                        <FileText size={11} style={{ marginRight: 4 }} /> {sourceCitation}
-                      </span>
+                      {sourceCitation && (
+                        <span className="pill-badge muted" style={{ fontSize: 12 }}>
+                          <FileText size={11} style={{ marginRight: 4 }} /> {sourceCitation}
+                        </span>
+                      )}
                     </div>
 
                     {Array.isArray(props.aliases) && props.aliases.length > 0 && (
@@ -257,7 +415,7 @@ function StudentLesson() {
                       </div>
                     )}
 
-                    {(nodeDesc || authoredContents.length === 0) && (
+                    {nodeDesc && (
                       <div
                         style={{
                           padding: '14px 16px',
@@ -269,20 +427,27 @@ function StudentLesson() {
                           color: 'var(--text)',
                         }}
                       >
-                        {nodeDesc || `${nodeName} là một khái niệm trọng tâm trong môn ${courseId}, giúp hình thành nền tảng cho các chủ đề tiếp theo.`}
+                        {nodeDesc}
                       </div>
                     )}
 
-                    {authoredContents.length > 0 && (
+                    {readingItems.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        {authoredContents.map((c) => (
+                        {readingItems.map((c) => {
+                          const roleLabel =
+                            c.role === 'example'
+                              ? 'Ví dụ minh họa'
+                              : c.role === 'reference'
+                                ? 'Tài liệu tham khảo'
+                                : 'Lý thuyết / Định nghĩa';
+                          return (
                           <div
                             key={c.id}
                             style={{
                               padding: '14px 16px',
                               borderRadius: 10,
                               border: '1px solid var(--line)',
-                              borderLeft: c.role === 'example' ? '3px solid #16a34a' : '3px solid var(--primary)',
+                              borderLeft: c.role === 'example' ? '3px solid var(--green)' : c.role === 'reference' ? '3px solid var(--orange)' : '3px solid var(--primary)',
                               background: '#ffffff',
                               display: 'flex',
                               flexDirection: 'column',
@@ -291,8 +456,8 @@ function StudentLesson() {
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <span className={`pill-badge ${c.role === 'example' ? 'ok' : 'blue'}`}>
-                                  {c.role === 'example' ? (isVi ? 'Ví dụ minh họa' : 'Example') : (isVi ? 'Lý thuyết / Định nghĩa' : 'Definition')}
+                                <span className={`pill-badge ${c.role === 'example' ? 'green' : c.role === 'reference' ? 'amber' : ''}`}>
+                                  {roleLabel}
                                 </span>
                                 <strong style={{ fontSize: 15, color: 'var(--ink)' }}>{c.title}</strong>
                               </div>
@@ -304,11 +469,7 @@ function StudentLesson() {
                                 </span>
                               )}
                             </div>
-                            {c.bodyText && (
-                              <div style={{ fontSize: 14.5, color: 'var(--text)', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
-                                {c.bodyText}
-                              </div>
-                            )}
+                            {c.bodyText && <RichLessonBody text={c.bodyText} />}
                             {c.url && (
                               <a
                                 href={c.url}
@@ -320,7 +481,8 @@ function StudentLesson() {
                               </a>
                             )}
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 
@@ -487,8 +649,41 @@ function StudentLesson() {
                 </div>
               )}
 
-              {/* Bottom Prev / Jump / Next bar (giống G4LMS) */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
+              {/* Bottom Completion CTA & Prev / Next bar */}
+              <div className="admin-card" style={{ marginTop: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                {matchingQuizzes.length > 0 ? (
+                  <>
+                    <div>
+                      <strong>Quiz cuối bài: {matchingQuizzes[0].title}</strong>
+                      <p className="muted-s">
+                        {matchingQuizzes[0].questions.length} câu hỏi · {matchingQuizzes[0].timeLimitMinutes} phút
+                        {matchingQuizzes[0].passScorePct != null ? ` · Ngưỡng đạt ≥ ${matchingQuizzes[0].passScorePct}%` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => navigate(`/courses/${courseId}/quizzes/${matchingQuizzes[0].id}?nodeId=${encodeURIComponent(decodedNodeId)}`)}
+                    >
+                      Hoàn thành xem/đọc &amp; Làm Quiz cuối bài →
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <strong>{isMastered ? 'Bạn đã hoàn thành bài học này' : 'Bài học không có Quiz'}</strong>
+                      <p className="muted-s">Đánh dấu hoàn thành sau khi xem/đọc xong để ghi nhận tiến độ.</p>
+                    </div>
+                    {!isMastered && (
+                      <button type="button" className="btn btn-primary" onClick={handleMarkCompleted}>
+                        <Check size={14} /> Đánh dấu hoàn thành bài học
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
                 {nodeModel?.prereqNodes[0] ? (
                   <button
                     type="button"

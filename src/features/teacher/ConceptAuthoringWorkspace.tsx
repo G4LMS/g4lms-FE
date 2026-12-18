@@ -28,6 +28,8 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import { useDialog } from '../common/DialogProvider';
+import { QuizImportPanel } from './QuizImportPanel';
+import type { ImportedQuizQuestion } from './quizImporter';
 import type {
   ConceptContentOverviewItem,
   ConceptQuiz,
@@ -203,6 +205,7 @@ export function ConceptAuthoringWorkspace({
   const [quizSettingsOpen, setQuizSettingsOpen] = useState(false);
   const [openExplanationByQid, setOpenExplanationByQid] = useState<Record<string, boolean>>({});
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionDraft[]>([createEmptyQuestion(1)]);
+  const [quizEntryMode, setQuizEntryMode] = useState<'manual' | 'import'>('manual');
 
   // Concept metadata state
   const [metaTitle, setMetaTitle] = useState('');
@@ -1428,6 +1431,57 @@ export function ConceptAuthoringWorkspace({
                     </div>
                   )}
 
+                  {/* Two equal entry modes: Manual vs Import */}
+                  <div className="tabs-pill course-detail-tabs" style={{ marginBottom: 12 }}>
+                    <button
+                      type="button"
+                      className={quizEntryMode === 'manual' ? 'on' : ''}
+                      onClick={() => setQuizEntryMode('manual')}
+                    >
+                      Nhập thủ công ({quizQuestions.length} câu)
+                    </button>
+                    <button
+                      type="button"
+                      className={quizEntryMode === 'import' ? 'on' : ''}
+                      onClick={() => setQuizEntryMode('import')}
+                    >
+                      Import từ file PDF / Excel / Word
+                    </button>
+                  </div>
+
+                  {quizEntryMode === 'import' ? (
+                    <QuizImportPanel
+                      existingCount={quizQuestions.length}
+                      onApply={(imported: ImportedQuizQuestion[], mode: 'append' | 'replace') => {
+                        const mapped: QuizQuestionDraft[] = imported.map((item, idx) => {
+                          const seed = `q-imp-${Date.now()}-${idx + 1}`;
+                          const opts = item.options.map((text, oIdx) => ({
+                            id: makeOptionId(seed, oIdx),
+                            text,
+                          }));
+                          const correctOpt = opts[item.correctIndex]?.id ?? opts[0]?.id ?? '';
+                          return {
+                            id: seed,
+                            prompt: item.prompt,
+                            options: opts,
+                            correctOptionId: correctOpt,
+                            explanation: item.explanation,
+                            bloomLevel: item.bloomLevel,
+                            points: item.points,
+                            status: 'approved',
+                          };
+                        });
+                        setQuizQuestions((prev) => (mode === 'replace' ? mapped : [...prev, ...mapped]));
+                        setQuizEntryMode('manual');
+                        setActionMessage(
+                          mode === 'replace'
+                            ? `Đã thay thế bằng ${mapped.length} câu hỏi từ tệp. Hãy kiểm tra và bấm Lưu bản nháp / Lưu & Xuất bản.`
+                            : `Đã gộp thêm ${mapped.length} câu hỏi từ tệp vào Quiz hiện tại.`,
+                        );
+                      }}
+                    />
+                  ) : (
+                  <>
                   {/* Questions List */}
                   <div className="concept-cards-stack">
                     {quizQuestions.map((q, qIdx) => {
@@ -1617,6 +1671,8 @@ export function ConceptAuthoringWorkspace({
                       </button>
                     </div>
                   </div>
+                  </>
+                  )}
                 </div>
               )}
 

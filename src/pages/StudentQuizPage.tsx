@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock3 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock3, Flag, RotateCcw, XCircle } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useDialog } from '../features/common/DialogProvider';
@@ -34,6 +34,7 @@ function QuizSession() {
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [result, setResult] = useState<QuizAttempt | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [flagged, setFlagged] = useState<Set<string>>(() => new Set());
   const [remaining, setRemaining] = useState(0);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -111,6 +112,9 @@ function QuizSession() {
               <div className="quiz-meta">
                 <span><Clock3 size={14} />{quiz.timeLimitMinutes} {isVi ? 'phút' : 'minutes'}</span>
                 <span>{quiz.questions.length} {isVi ? 'câu hỏi' : 'questions'}</span>
+                {quiz.passScorePct != null && (
+                  <span>Ngưỡng đạt: {quiz.passScorePct}%</span>
+                )}
                 <span>
                   {isVi ? 'Số lần làm' : 'Attempts'}:{' '}
                   {quiz.attemptsUsed}/{quiz.attemptsAllowed}
@@ -136,10 +140,38 @@ function QuizSession() {
                 {deadline != null && Number.isFinite(deadline) && <div className={`quiz-timer ${remaining < 60 ? 'urgent' : ''}`} aria-live="polite">
                   <Clock3 size={16} />{isVi ? 'Thời gian còn lại' : 'Time remaining'} <strong>{formatTime(remaining)}</strong>
                 </div>}
+                <div className="quiz-progress-wrap">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>
+                    <span>Đã chọn: <strong>{questions.length - unanswered}/{questions.length}</strong> câu</span>
+                    {flagged.size > 0 && <span style={{ color: 'var(--orange)' }}><Flag size={12} /> {flagged.size} câu đánh dấu xem lại</span>}
+                  </div>
+                  <div className="quiz-progress-bar">
+                    <div
+                      className="quiz-progress-fill"
+                      style={{ width: `${Math.round(((questions.length - unanswered) / questions.length) * 100)}%` }}
+                    />
+                  </div>
+                </div>
                 <div className="quiz-question-list">
-                  {questions.map((question, index) => (
-                    <fieldset className="quiz-question" key={question.id}>
-                      <legend>{isVi ? `Câu ${index + 1}` : `Question ${index + 1}`}: {question.prompt}</legend>
+                  {questions.map((question, index) => {
+                    const isFlagged = flagged.has(question.id);
+                    return (
+                    <fieldset className={`quiz-question${isFlagged ? ' flagged' : ''}`} key={question.id}>
+                      <legend style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 8 }}>
+                        <span>{isVi ? `Câu ${index + 1}` : `Question ${index + 1}`}: {question.prompt}</span>
+                        <button
+                          type="button"
+                          className={`btn btn-outline sm${isFlagged ? ' on' : ''}`}
+                          onClick={() => setFlagged((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(question.id)) next.delete(question.id);
+                            else next.add(question.id);
+                            return next;
+                          })}
+                        >
+                          <Flag size={12} /> {isFlagged ? 'Đã đánh dấu' : 'Xem lại'}
+                        </button>
+                      </legend>
                       {question.options.map((option) => (
                         <label className="quiz-option" key={option.id}>
                           <input
@@ -153,7 +185,8 @@ function QuizSession() {
                         </label>
                       ))}
                     </fieldset>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="quiz-submit-row">
                   <span>{questions.length - unanswered}/{questions.length} {isVi ? 'câu đã trả lời' : 'answered'}</span>
@@ -166,19 +199,52 @@ function QuizSession() {
 
             {result && (
               <section className="quiz-result-card">
-                <CheckCircle2 size={26} />
-                <h2>{isVi ? 'Đã nộp bài' : 'Quiz submitted'}</h2>
-                <strong>{result.score?.toLocaleString(isVi ? 'vi-VN' : 'en-US')} / {result.maxScore}</strong>
+                {result.passed === false ? <XCircle size={28} color="var(--red)" /> : <CheckCircle2 size={28} color="var(--green)" />}
+                <h2>{isVi ? 'Kết quả bài kiểm tra' : 'Quiz submitted'}</h2>
+                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {result.score?.toLocaleString(isVi ? 'vi-VN' : 'en-US')} / {result.maxScore}
+                </strong>
                 <p>{result.correctCount}/{result.totalQuestions} {isVi ? 'câu trả lời đúng' : 'correct answers'}</p>
-                {result.passed == null
-                  ? <p>Máy chủ chưa xác nhận trạng thái đạt ngưỡng.</p>
-                  : <p>{result.passed ? 'Đạt yêu cầu' : 'Chưa đạt yêu cầu'}{result.passScorePct != null && ` · Ngưỡng ${result.passScorePct}%`}</p>}
-                {result.feedback?.map((item) => {
-                  const number = questions.findIndex((question) => question.id === item.questionId) + 1;
-                  return <p key={item.questionId}>{number ? `Câu ${number}: ` : ''}{item.explanation}</p>;
-                })}
+                {result.passed == null ? (
+                  <p className="pill-badge">Máy chủ chưa xác nhận trạng thái đạt ngưỡng.</p>
+                ) : (
+                  <span className={`pill-badge ${result.passed ? 'green' : 'red'}`}>
+                    {result.passed ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
+                    {result.passed ? ' Đạt yêu cầu — đã mở khóa bước tiếp theo' : ' Chưa đạt yêu cầu — chưa mở khóa bài mới'}
+                    {result.passScorePct != null && ` · Ngưỡng ${result.passScorePct}%`}
+                  </span>
+                )}
+                <div style={{ width: '100%', display: 'grid', gap: 8, textAlign: 'left', marginTop: 8 }}>
+                  {questions.map((question, idx) => {
+                    const selectedId = answers[question.id];
+                    const selectedText = question.options.find((o) => o.id === selectedId)?.text;
+                    const fb = result.feedback?.find((item) => item.questionId === question.id);
+                    return (
+                      <div key={question.id} className="proposal-evidence">
+                        <strong>Câu {idx + 1}: {question.prompt}</strong>
+                        <p className="muted-s">Bạn chọn: {selectedText ?? 'Chưa trả lời'}</p>
+                        {fb?.explanation && <p style={{ marginTop: 4 }}>{fb.explanation}</p>}
+                      </div>
+                    );
+                  })}
+                </div>
                 <div className="quiz-submit-row">
-                  {nodeId && <Link className="btn btn-outline sm" to={`/courses/${courseId}/learn/${encodeURIComponent(nodeId)}`}>Quay lại bài học</Link>}
+                  {nodeId && <Link className="btn btn-outline sm" to={`/courses/${courseId}/learn/${encodeURIComponent(nodeId)}`}>Ôn lại bài học</Link>}
+                  {result.passed === false && quiz.attemptsUsed + 1 < quiz.attemptsAllowed && (
+                    <button
+                      type="button"
+                      className="btn btn-outline sm"
+                      onClick={() => {
+                        setResult(null);
+                        setAttempt(null);
+                        setAnswers({});
+                        setFlagged(new Set());
+                        autoSubmitted.current = false;
+                      }}
+                    >
+                      <RotateCcw size={13} /> Làm lại Quiz
+                    </button>
+                  )}
                   <Link className="btn btn-primary sm" to={`/courses/${courseId}/graph`}>Xem lộ trình cập nhật</Link>
                 </div>
               </section>
