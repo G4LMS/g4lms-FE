@@ -12,6 +12,7 @@ const TABS = [
   ['graph', 'Lộ trình'],
   ['content', 'Nội dung'],
   ['students', 'Học viên'],
+  ['grades', 'Điểm số'],
 ] as const;
 
 export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'students' | 'grades' }) {
@@ -121,7 +122,7 @@ export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'stu
           {TABS.map(([id, label]) => (
             <button
               key={id}
-              className={tab === id || (id === 'students' && tab === 'grades') ? 'on' : ''}
+              className={tab === id ? 'on' : ''}
               onClick={() => selectTab(id)}
             >
               {isVi
@@ -130,6 +131,7 @@ export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'stu
                     graph: 'Path',
                     content: 'Content',
                     students: 'Students',
+                    grades: 'Grades',
                   } as Record<string, string>)[id]}
             </button>
           ))}

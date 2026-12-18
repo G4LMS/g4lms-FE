@@ -5,25 +5,42 @@ import type {
 } from '../src/types';
 import { mockAccounts, mockStudentCode } from './accounts';
 
+function localDateOffset(days: number): Date {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date;
+}
+
+function dueAtOffset(days: number): string {
+  const date = localDateOffset(days);
+  date.setHours(23, 59, 0, 0);
+  return date.toISOString();
+}
+
+function calendarDateOffset(days: number): string {
+  const date = localDateOffset(days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 export const dashboardActivities: DashboardActivity[] = [
-  { id: 'act-1', dueAt: '2026-11-09T23:59:00+07:00', title: 'Khảo sát học phần', courseId: 'SP1043', courseCode: 'SP1043', description: 'Khảo sát môn học cần hoàn thành trước hạn.', type: 'survey' },
-  { id: 'act-2', dueAt: '2026-11-09T23:59:00+07:00', title: 'Khảo sát học phần', courseId: 'CO2011', courseCode: 'CO2011', description: 'Khảo sát môn học cần hoàn thành trước hạn.', type: 'survey' },
-  { id: 'act-3', dueAt: '2026-11-09T23:59:00+07:00', title: 'Khảo sát học phần', courseId: 'IM1022', courseCode: 'IM1022', description: 'Khảo sát môn học cần hoàn thành trước hạn.', type: 'survey' },
-  { id: 'act-4', dueAt: '2026-11-15T23:59:00+07:00', title: 'Nộp báo cáo bài tập lớn', courseId: 'CO3001', courseCode: 'CO3001', description: 'Bài tập lớn học kỳ 261.', type: 'assignment' },
-  { id: 'act-5', dueAt: '2026-11-22T23:59:00+07:00', title: 'Bài kiểm tra trắc nghiệm', courseId: 'CO3029', courseCode: 'CO3029', description: 'Bài kiểm tra giữa kỳ trực tuyến.', type: 'quiz', targetId: 'quiz-co3029' },
-  { id: 'act-6', dueAt: '2026-11-28T23:59:00+07:00', title: 'Nộp bài tập lớn', courseId: 'CO2003', courseCode: 'CO2003', description: 'Bài tập lớn cuối buổi học.', type: 'assignment' },
+  { id: 'act-1', dueAt: dueAtOffset(1), title: 'Khảo sát học phần', courseId: 'CO2003', courseCode: 'CO2003', description: 'Khảo sát môn học cần hoàn thành trước hạn.', type: 'survey' },
+  { id: 'act-2', dueAt: dueAtOffset(2), title: 'Khảo sát học phần', courseId: 'MT2013', courseCode: 'MT2013', description: 'Khảo sát môn học cần hoàn thành trước hạn.', type: 'survey' },
+  { id: 'act-3', dueAt: dueAtOffset(3), title: 'Khảo sát học phần', courseId: 'CO3093', courseCode: 'CO3093', description: 'Khảo sát môn học cần hoàn thành trước hạn.', type: 'survey' },
+  { id: 'act-4', dueAt: dueAtOffset(4), title: 'Nộp báo cáo bài tập lớn', courseId: 'CO2003', courseCode: 'CO2003', description: 'Bài tập lớn học kỳ 261.', type: 'assignment' },
+  { id: 'act-5', dueAt: dueAtOffset(5), title: 'Bài kiểm tra trắc nghiệm', courseId: 'CO3093', courseCode: 'CO3093', description: 'Kiểm tra kiến thức mạng máy tính.', type: 'quiz', targetId: 'net-ch1-quiz' },
+  { id: 'act-6', dueAt: dueAtOffset(6), title: 'Nộp bài tập lớn', courseId: 'CO2003', courseCode: 'CO2003', description: 'Bài tập lớn cuối buổi học.', type: 'assignment' },
 ];
 
 export const calendarEvents: CalendarEvent[] = [
-  { id: 'cal-1', date: '2026-11-02', title: 'Thuyết trình nhóm', type: 'info', courseCode: 'CO3001' },
-  { id: 'cal-2', date: '2026-11-09', title: 'Khảo sát SP1043', type: 'warning', courseCode: 'SP1043' },
-  { id: 'cal-3', date: '2026-11-09', title: 'Khảo sát CO2011', type: 'warning', courseCode: 'CO2011' },
-  { id: 'cal-4', date: '2026-11-14', title: 'Bài tập lớn', type: 'warning', courseCode: 'CO3001' },
-  { id: 'cal-5', date: '2026-11-15', title: 'Buổi học 1: Lý thuyết', type: 'info', courseCode: 'CO2003' },
-  { id: 'cal-6', date: '2026-11-15', title: 'Buổi học 1: Bài tập', type: 'info', courseCode: 'CO2003' },
-  { id: 'cal-7', date: '2026-11-17', title: 'Distributed systems', type: 'info', courseCode: 'CO3029' },
-  { id: 'cal-8', date: '2026-11-22', title: 'Kiểm tra trắc nghiệm', type: 'warning', courseCode: 'CO3029' },
-  { id: 'cal-9', date: '2026-11-28', title: 'Bài tập lớn', type: 'warning', courseCode: 'CO2003' },
+  { id: 'cal-1', date: calendarDateOffset(1), title: 'Thuyết trình nhóm', type: 'info', courseCode: 'CO2003' },
+  { id: 'cal-2', date: calendarDateOffset(2), title: 'Khảo sát CO2003', type: 'warning', courseCode: 'CO2003' },
+  { id: 'cal-3', date: calendarDateOffset(2), title: 'Khảo sát MT2013', type: 'warning', courseCode: 'MT2013' },
+  { id: 'cal-4', date: calendarDateOffset(3), title: 'Bài tập lớn', type: 'warning', courseCode: 'CO2003' },
+  { id: 'cal-5', date: calendarDateOffset(4), title: 'Buổi học 1: Lý thuyết', type: 'info', courseCode: 'CO2003' },
+  { id: 'cal-6', date: calendarDateOffset(4), title: 'Buổi học 1: Bài tập', type: 'info', courseCode: 'CO2003' },
+  { id: 'cal-7', date: calendarDateOffset(5), title: 'Ôn tập mạng máy tính', type: 'info', courseCode: 'CO3093' },
+  { id: 'cal-8', date: calendarDateOffset(6), title: 'Kiểm tra trắc nghiệm', type: 'warning', courseCode: 'CO3093' },
+  { id: 'cal-9', date: calendarDateOffset(7), title: 'Bài tập lớn', type: 'warning', courseCode: 'CO2003' },
 ];
 
 export const homepageSlides = [

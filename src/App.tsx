@@ -7,6 +7,7 @@ import TeacherCoursesPage from './pages/TeacherCoursesPage';
 import TeacherCourseGraphPage from './pages/TeacherCourseGraphPage';
 import TeacherNodeEditorPage from './pages/TeacherNodeEditorPage';
 import HomePage from './pages/HomePage';
+import DashboardPage from './pages/Dashboard';
 import StudentCourseDetailPage from './pages/StudentCourseDetailPage';
 import StudentProfilePage from './pages/StudentProfilePage';
 import TeacherProfilePage from './pages/TeacherProfilePage';
@@ -29,7 +30,7 @@ import TeacherClassAnalysisPage from './pages/TeacherClassAnalysisPage';
 import MessagesPage from './pages/MessagesPage';
 import { FacultyAccountPage } from './pages/FacultyWorkspacePage';
 import { AcademicNotFound, AcademicWorkspace } from './features/academic/Workspace';
-import { FacultyOverview, GradeSchemesPage, MajorsPage, ProgramDetailsPage, ProgramsPage, SubjectDetailsPage, SubjectsPage } from './features/academic/CatalogPages';
+import { FacultyOverview, MajorsPage, ProgramDetailsPage, ProgramsPage, SubjectDetailsPage, SubjectsPage } from './features/academic/CatalogPages';
 import { MasterGraphPage, ProgramDraftsPage, ProgramVersionPage } from './features/academic/MasterGraphPages';
 import { AdminAcademicPage } from './features/academic/AdminAcademicPages';
 import { CourseAccess } from './features/auth/CourseAccess';
@@ -74,7 +75,6 @@ const facultyRoutes = () => <>
   <Route path="programs/:programId" element={<ProgramDetailsPage />} />
   <Route path="subjects" element={<SubjectsPage />} />
   <Route path="subjects/:subjectId" element={<SubjectDetailsPage />} />
-  <Route path="grade-schemes" element={<GradeSchemesPage />} />
   <Route path="master-graph" element={<MasterGraphPage />} />
   <Route path="drafts" element={<ProgramDraftsPage />} />
   <Route path="master-graph/versions/:versionId" element={<ProgramVersionPage />} />
@@ -99,7 +99,7 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/change-password" element={<ResetPasswordPage />} />
       <Route path="/home" element={<Guard roles={LMS_ROLES}><HomePage /></Guard>} />
-      <Route path="/dashboard" element={<HomeRedirect />} />
+      <Route path="/dashboard" element={<Guard roles={LMS_ROLES}><DashboardPage /></Guard>} />
       <Route path="/messages" element={<Guard roles={LMS_ROLES}><MessagesPage /></Guard>} />
 
       <Route path="/preferences" element={<Guard roles={['student']}><StudentPreferencesPage /></Guard>} />

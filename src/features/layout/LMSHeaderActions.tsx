@@ -6,11 +6,12 @@ import {
   Globe,
   GraduationCap,
   LogOut,
+  MessageCircle,
   SlidersHorizontal,
   User,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
 import { api } from '../../api/client';
@@ -48,6 +49,7 @@ export default function LMSHeaderActions() {
   const { user, signOut } = useAuth();
   const { language, setLanguage } = useLanguage();
   const nav = useNavigate();
+  const location = useLocation();
   const role = user?.role;
   const isLmsRole = role === 'student' || role === 'teacher';
   const profilePath = role === 'faculty' ? '/faculty/profile' : role === 'admin' ? '/admin?tab=profile' : `/profile/${role}`;
@@ -58,10 +60,6 @@ export default function LMSHeaderActions() {
   const { data: notificationData, error: notificationsError } = useAsync(
     () => isLmsRole ? api.getNotifications() : Promise.resolve([]),
     [isLmsRole, user?.id],
-  );
-  const { data: courses, error: coursesError } = useAsync(
-    () => role === 'teacher' ? api.getTeacherCourses() : Promise.resolve([]),
-    [user?.role],
   );
   const notifications = notificationItems;
   const hasUnreadNotifications = notifications.some((item) => !item.read);
@@ -114,14 +112,7 @@ export default function LMSHeaderActions() {
       nav('/grades');
       return;
     }
-    const firstCourse = courses?.[0];
-    if (!firstCourse) {
-      nav(user?.role === 'teacher' ? '/teacher/courses' : '/courses');
-      return;
-    }
-    nav(user?.role === 'teacher'
-      ? `/teacher/courses/${firstCourse.id}/grades`
-      : `/courses/${firstCourse.id}/grades`);
+    nav('/teacher/courses');
   };
 
   return (
@@ -160,6 +151,17 @@ export default function LMSHeaderActions() {
         )}
       </div>}
 
+      {isLmsRole && <button
+        type="button"
+        className={`icon-btn header-action-button ${location.pathname === '/messages' ? 'active' : ''}`}
+        onClick={() => { setOpenMenu(null); nav('/messages'); }}
+        aria-label={language === 'vi' ? 'Tin nhắn' : 'Messages'}
+        title={language === 'vi' ? 'Tin nhắn' : 'Messages'}
+        aria-current={location.pathname === '/messages' ? 'page' : undefined}
+      >
+        <MessageCircle size={15} />
+      </button>}
+
       <div className="header-action-menu header-user-menu">
         <button
           type="button"
@@ -179,7 +181,6 @@ export default function LMSHeaderActions() {
                 : (user?.role === 'teacher' ? 'Teacher account' : user?.role === 'admin' ? 'Administrator account' : role === 'faculty' ? 'Faculty account' : 'Student account')}</strong>
               <span>{user?.name}</span>
             </div>
-            {coursesError && <p className="form-error" role="alert">{coursesError.message}</p>}
             <MenuLink
               icon={<User size={14} />}
               onClick={() => {

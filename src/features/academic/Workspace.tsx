@@ -13,11 +13,6 @@ type Workspace = {
   mutate: (action: AcademicAction) => Promise<void>;
 };
 
-const facultyLinks = [
-  ['', 'Tổng quan'], ['majors', 'Ngành đào tạo'], ['programs', 'Chương trình đào tạo'],
-  ['subjects', 'Bộ môn và học phần'], ['master-graph', 'Master Graph'],
-  ['drafts', 'Bản nháp và phiên bản'], ['grade-schemes', 'Cơ cấu điểm'],
-] as const;
 const adminLinks = [
   ['master-graph', 'Master Graph'], ['master-graph/drafts', 'Bản nháp chờ xét duyệt'],
   ['permissions', 'Phạm vi quyền'], ['student-records', 'Hồ sơ sinh viên'],
@@ -35,26 +30,24 @@ export function AcademicWorkspace({ role }: Pick<Workspace, 'role'>) {
   async function mutate(action: AcademicAction) {
     setUpdated(await api.updateAcademicCatalog(action));
   }
-  const links = role === 'faculty' ? facultyLinks : adminLinks;
-  const title = role === 'faculty' ? 'Không gian Khoa' : 'Quản trị chương trình';
+  const title = 'Quản trị chương trình';
 
   return (
     <div className="page">
       <AppHeader />
-      <div className="container faculty-workspace academic-workspace">
-        <aside className="dashboard-section">
-          <h2 className="academic-aside-title"><Building2 size={15} />{title}</h2>
-          <nav className="faculty-nav" aria-label={title}>
-            {links.map(([path, label]) => (
-              <NavLink key={path} to={path ? `${base}/${path}` : base} end>{label}</NavLink>
-            ))}
-            {role === 'faculty' && <NavLink to="/faculty/profile">Tài khoản cá nhân</NavLink>}
-            {role === 'admin' && <>
+      <div className={`container academic-workspace${role === 'admin' ? ' faculty-workspace' : ''}`}>
+        {role === 'admin' && (
+          <aside className="dashboard-section">
+            <h2 className="academic-aside-title"><Building2 size={15} />{title}</h2>
+            <nav className="faculty-nav" aria-label={title}>
+              {adminLinks.map(([path, label]) => (
+                <NavLink key={path} to={`${base}/${path}`}>{label}</NavLink>
+              ))}
               <Link to="/admin">Tổng quan quản trị</Link>
               <Link to="/admin/users">Người dùng</Link>
-            </>}
-          </nav>
-        </aside>
+            </nav>
+          </aside>
+        )}
         <div className="academic-content">
           <div className="academic-connection" role="status">
             {USE_MOCK_API

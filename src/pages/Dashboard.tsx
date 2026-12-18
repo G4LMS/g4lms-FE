@@ -7,6 +7,7 @@ import { api } from '../api/client';
 import { useAsync } from '../features/common/useAsync';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useLanguage } from '../features/i18n/LanguageContext';
+import { useAuth } from '../features/auth/AuthContext';
 
 const weekDaysVi = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const weekDaysEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -14,6 +15,8 @@ const weekDaysEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export default function DashboardPage() {
   const { language, t } = useLanguage();
   const { data, error, loading } = useAsync(() => api.getDashboard(), []);
+  const { user } = useAuth();
+  const isTeacher = user?.role === 'teacher';
   const [search, setSearch] = useState('');
   const [range, setRange] = useState('7');
   const [sort, setSort] = useState('date');
@@ -25,8 +28,8 @@ export default function DashboardPage() {
   });
   const navigate = useNavigate();
   const isVi = language === 'vi';
-  const activities = data?.activities ?? [];
-  const calendarEvents = data?.calendarEvents ?? [];
+  const activities = useMemo(() => data?.activities ?? [], [data?.activities]);
+  const calendarEvents = useMemo(() => data?.calendarEvents ?? [], [data?.calendarEvents]);
 
   const filteredActivities = useMemo(() => {
     const now = new Date();
@@ -109,8 +112,8 @@ export default function DashboardPage() {
                 </div>
                 {item.type === 'assignment' || (item.type === 'quiz' && item.targetId) ? (
                   <button className="dashboard-view-button" onClick={() => navigate(item.type === 'quiz'
-                    ? `/courses/${item.courseId}/quizzes/${item.targetId}`
-                    : `/courses/${item.courseId}/assignments`)}>
+                    ? isTeacher ? `/teacher/courses/${item.courseId}/quizzes` : `/courses/${item.courseId}/quizzes/${item.targetId}`
+                    : isTeacher ? `/teacher/courses/${item.courseId}/assignments` : `/courses/${item.courseId}/assignments`)}>
                     {t('view')}
                   </button>
                 ) : null}

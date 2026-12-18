@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useAsync } from '../common/useAsync';
 import { KnowledgeGraphCanvas } from '../graph/KnowledgeGraphCanvas';
-import { validateGradeScheme, type AcademicAction, type GradeComponent, type Major, type Program } from './model';
+import { validateGradeScheme, type AcademicAction, type GradeComponent, type Program } from './model';
 import { AcademicNotFound, AcademicUnavailable, useAcademicWorkspace } from './Workspace';
 
 function matches(query: string, ...values: string[]) {
@@ -62,59 +62,30 @@ export function FacultyOverview() {
         <Link to={`${base}/majors`}>Quản lý ngành đào tạo</Link>
         <Link to={`${base}/programs`}>Duyệt khung chương trình</Link>
         <Link to={`${base}/drafts`}>Xem bản nháp và phản hồi</Link>
-        <Link to={`${base}/grade-schemes`}>Thiết lập cơ cấu điểm</Link>
       </div>
     </main>
-  );
-}
-
-function MajorForm({ major }: { major?: Major }) {
-  return (
-    <section className="admin-card">
-      <h2>{major ? `Cập nhật ngành ${major.code}` : 'Thêm ngành'}</h2>
-      <AcademicForm action={major ? 'Yêu cầu lưu thay đổi' : 'Yêu cầu tạo ngành'}
-        command={(fields) => ({ type: 'major', id: major?.id, code: field(fields, 'code'), name: field(fields, 'name') })}
-        verify={(fields) => ['code', 'name'].some((name) => !String(fields.get(name) ?? '').trim())
-          ? 'Mã ngành và tên ngành không được để trống.' : undefined}>
-        <label className="field"><span>Mã ngành</span><input name="code" required defaultValue={major?.code} maxLength={30} /></label>
-        <label className="field"><span>Tên ngành</span><input name="name" required defaultValue={major?.name} maxLength={120} /></label>
-        {major && <p className="muted-s">Đơn vị quản lý: {major.faculty}</p>}
-      </AcademicForm>
-    </section>
   );
 }
 
 export function MajorsPage() {
   const { base, catalog } = useAcademicWorkspace();
   const [query, setQuery] = useState('');
-  const [faculty, setFaculty] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
   const majors = catalog?.majors ?? [];
-  const filtered = majors.filter((major) => (!faculty || major.faculty === faculty) && matches(query, major.code, major.name));
+  const filtered = majors.filter((major) => matches(query, major.code, major.name));
   return (
     <main className="dashboard-section">
       <h1>Ngành đào tạo</h1>
       <div className="academic-filters">
         <label className="field"><span>Tìm ngành</span><input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <label className="field"><span>Khoa</span><select value={faculty} onChange={(event) => setFaculty(event.target.value)}>
-          <option value="">Tất cả</option>
-          {[...new Set(majors.map((item) => item.faculty))].map((name) => <option key={name}>{name}</option>)}
-        </select></label>
-        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Thêm ngành</button>
       </div>
       {!catalog ? <AcademicUnavailable resource="Danh mục ngành" /> : filtered.length ? (
         <div className="academic-table"><table className="admin-table">
-          <thead><tr><th>Mã ngành</th><th>Tên ngành</th><th>Khoa</th><th>Chương trình</th><th>Thao tác</th></tr></thead>
-          <tbody>{filtered.map((major) => <tr key={major.id}><td>{major.code}</td><td>{major.name}</td><td>{major.faculty}</td>
+          <thead><tr><th>Mã ngành</th><th>Tên ngành</th><th>Chương trình</th></tr></thead>
+          <tbody>{filtered.map((major) => <tr key={major.id}><td>{major.code}</td><td>{major.name}</td>
             <td><Link to={`${base}/programs?major=${encodeURIComponent(major.id)}`}>Xem chương trình</Link></td>
-            <td><button type="button" className="btn btn-outline sm" onClick={() => setEditing(major.id)}>Sửa {major.code}</button></td>
           </tr>)}</tbody>
         </table></div>
       ) : <p className="muted">Không tìm thấy ngành phù hợp.</p>}
-      {editing && <div className="academic-panel">
-        <button type="button" className="btn btn-outline sm" onClick={() => setEditing(null)}>Đóng biểu mẫu ngành</button>
-        <MajorForm key={editing} major={majors.find((major) => major.id === editing)} />
-      </div>}
     </main>
   );
 }

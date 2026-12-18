@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { AppHeader } from '../features/layout/AppHeader';
 import ProfileSettings from '../features/profile/ProfileSettings';
+import { mockFacultyOptions } from '../../mockdata/accounts';
+import { mockUiExamples } from '../../mockdata/uiExamples';
 import type {
   AdminAnnouncementRecord,
   AdminCourseRecord,
@@ -40,7 +42,7 @@ export default function AdminDashboardPage() {
   const [courseCode, setCourseCode] = useState('');
   const [courseTitle, setCourseTitle] = useState('');
   const [courseDesc, setCourseDesc] = useState('');
-  const [courseFaculty, setCourseFaculty] = useState('Khoa Khoa học Máy tính');
+  const [courseFaculty, setCourseFaculty] = useState<string>(mockFacultyOptions[0]);
   const [courseSemester, setCourseSemester] = useState('HK1');
   const [courseYear, setCourseYear] = useState(new Date().getFullYear());
   const [courseTheme, setCourseTheme] = useState<CourseTheme>('blue');
@@ -114,7 +116,7 @@ export default function AdminDashboardPage() {
     setCourseCode('');
     setCourseTitle('');
     setCourseDesc('');
-    setCourseFaculty('Khoa Khoa học Máy tính');
+    setCourseFaculty(mockFacultyOptions[0]);
     setCourseSemester('HK1');
     setCourseYear(new Date().getFullYear());
     setCourseTheme('blue');
@@ -332,7 +334,7 @@ export default function AdminDashboardPage() {
               <form className="admin-form" onSubmit={createAccount}>
                 <label className="field">
                   <span>Họ và tên</span>
-                  <input value={fullName} onChange={(event) => setFullName(event.target.value)} required minLength={2} maxLength={100} placeholder="Nguyễn Văn A" />
+                  <input value={fullName} onChange={(event) => setFullName(event.target.value)} required minLength={2} maxLength={100} placeholder={mockUiExamples.accountName} />
                 </label>
                 <label className="field">
                   <span>Email</span>
@@ -395,11 +397,11 @@ export default function AdminDashboardPage() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                   <label className="field">
                     <span>Mã khóa học *</span>
-                    <input value={courseCode} onChange={(e) => setCourseCode(e.target.value)} placeholder="VD: CO3001" required />
+                    <input value={courseCode} onChange={(e) => setCourseCode(e.target.value)} placeholder={`VD: ${mockUiExamples.adminCourseCode}`} required />
                   </label>
                   <label className="field">
                     <span>Tên khóa học *</span>
-                    <input value={courseTitle} onChange={(e) => setCourseTitle(e.target.value)} placeholder="VD: Công nghệ Phần mềm" required />
+                    <input value={courseTitle} onChange={(e) => setCourseTitle(e.target.value)} placeholder={`VD: ${mockUiExamples.adminCourseTitle}`} required />
                   </label>
                   <label className="field">
                     <span>Khoa</span>

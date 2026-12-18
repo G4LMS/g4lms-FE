@@ -32,12 +32,16 @@ export function AppHeader({ editMode, onEditModeChange, showEditToggle }: Props)
             <NavLink to="/admin/master-graph">Master Graph</NavLink>
           </>
         ) : isFaculty ? (
-          <NavLink to="/faculty" end>Không gian Khoa</NavLink>
+          <>
+            <NavLink to="/faculty" end>Tổng quan</NavLink>
+            <NavLink to="/faculty/majors">Ngành đào tạo</NavLink>
+            <NavLink to="/faculty/programs">Chương trình đào tạo</NavLink>
+          </>
         ) : (
           <>
             <NavLink to="/home">{t('home')}</NavLink>
+            <NavLink to="/dashboard">{t('dashboard')}</NavLink>
             <NavLink to={coursesPath}>{t('courses')}</NavLink>
-            <NavLink to="/messages">{t('messages')}</NavLink>
           </>
         )}
       </nav>

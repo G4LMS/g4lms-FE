@@ -755,7 +755,7 @@ export const mockApi = {
   login(identity: string, password: string, role: Role): Promise<User> {
     const account = mockAccounts[role];
     const registered = adminUsers.find((item) => item.id === account?.id && item.role === role && item.active);
-    if (!registered || registered.email.toLowerCase() !== identity.trim().toLowerCase() || password !== mockPassword) {
+    if (!registered || registered.email.toLowerCase() !== identity.trim().toLowerCase() || password.trim() !== mockPassword) {
       return Promise.reject(new Error('Tên đăng nhập, mật khẩu hoặc vai trò không đúng.'));
     }
     return wait({ ...account, email: registered.email, name: registered.name });

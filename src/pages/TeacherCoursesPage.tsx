@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { AppHeader } from '../features/layout/AppHeader';
 import { CourseToolbar } from '../features/courses/CourseToolbar';
@@ -6,6 +7,8 @@ import { CourseCardShell } from '../features/courses/CourseCardShell';
 import { ProgressBar } from '../features/common/ProgressBar';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
+import { mockFacultyOptions } from '../../mockdata/accounts';
+import { mockUiExamples } from '../../mockdata/uiExamples';
 import type { CourseTheme, TeacherCourse } from '../types';
 
 export default function TeacherCoursesPage() {
@@ -24,7 +27,7 @@ export default function TeacherCoursesPage() {
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [faculty, setFaculty] = useState('Khoa Khoa học Máy tính');
+  const [faculty, setFaculty] = useState<string>(mockFacultyOptions[0]);
   const [semester, setSemester] = useState(new Date().getMonth() < 6 ? 'HK2' : 'HK1');
   const [year, setYear] = useState(new Date().getFullYear());
   const [theme, setTheme] = useState<CourseTheme>('blue');
@@ -41,7 +44,7 @@ export default function TeacherCoursesPage() {
     setCode('');
     setTitle('');
     setDescription('');
-    setFaculty('Khoa Khoa học Máy tính');
+    setFaculty(mockFacultyOptions[0]);
     setSemester(new Date().getMonth() < 6 ? 'HK2' : 'HK1');
     setYear(new Date().getFullYear());
     setTheme('blue');
@@ -183,6 +186,9 @@ export default function TeacherCoursesPage() {
                     {c.nodesWithContent}/{c.totalNodes} {isVi ? 'node có nội dung' : 'nodes with content'}
                   </span>
                   <div style={{ display: 'flex', gap: 4 }}>
+                    <Link className="btn btn-outline sm" to={`/teacher/courses/${c.id}/grades`}>
+                      {isVi ? 'Điểm số' : 'Grades'}
+                    </Link>
                     <button
                       type="button"
                       className="btn btn-outline sm"
@@ -244,11 +250,11 @@ export default function TeacherCoursesPage() {
             </h2>
             <label>
               {isVi ? 'Mã khóa học' : 'Course code'}
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="VD: CO3094" />
+              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={`VD: ${mockUiExamples.teacherCourseCode}`} />
             </label>
             <label>
               {isVi ? 'Tên khóa học' : 'Course title'}
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: An ninh mạng" />
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`VD: ${mockUiExamples.teacherCourseTitle}`} />
             </label>
             <label>
               {isVi ? 'Mô tả' : 'Description'}
@@ -257,9 +263,7 @@ export default function TeacherCoursesPage() {
             <label>
               {isVi ? 'Khoa' : 'Faculty'}
               <select value={faculty} onChange={(e) => setFaculty(e.target.value)}>
-                <option>Khoa Khoa học Máy tính</option>
-                <option>Khoa Khoa học Ứng dụng</option>
-                <option>Khoa Điện - Điện tử</option>
+                {mockFacultyOptions.map((option) => <option key={option}>{option}</option>)}
               </select>
             </label>
             <label>

@@ -184,19 +184,18 @@ Audit đối chiếu `mockdata/`, route trong `src/App.tsx`, Login/Auth, `src/ap
 ### Tài khoản, route và dữ liệu dùng chung
 
 - Bốn tài khoản development trong `mockdata/accounts.ts` đăng nhập từ LoginPage chính thức: `student@g4lms.edu.vn`, `teacher@g4lms.edu.vn`, `faculty@g4lms.edu.vn`, `admin@g4lms.edu.vn`. Kiểm tra role/profile, điều hướng workspace, tải lại trang, đăng xuất/đăng nhập, sai mật khẩu, sai role và route ngoài phạm vi. Không có route Preview; `/preview/admin` không được dùng để thay thế đăng nhập.
-- Guard chặn truy cập khác role/phạm vi trong development. Mock session dùng storage riêng; đăng nhập development không cấp Bearer token. Trong production, mock authentication bị tắt và mật khẩu demo bị từ chối trước request login; tuy nhiên email/mật khẩu development vẫn có mặt trong bundle production. **Không coi việc tắt runtime mock là đã loại fixture/credential khỏi artifact.**
+- Guard chặn truy cập khác role/phạm vi trong development. Mock session dùng storage riêng; đăng nhập development không cấp Bearer token. Production build không chứa mock service, tài khoản hay mật khẩu development dạng plaintext; client từ chối mật khẩu mock đã nhận diện trước request login.
 - `src/api/client.ts` chuyển sang mock service theo cờ development; mock là thay nguồn dữ liệu, không tạo route hay UI riêng. Faculty/Admin dùng chung kho `g4lms.mock.academic.v1` nên luồng gửi/trả/phát hành hiển thị qua hai vai trò trong cùng browser/origin. Đây là local fixture workflow, không phải xác nhận Backend.
 
 ### Danh sách file trong `mockdata/`
 
 | Nhóm | File |
 | --- | --- |
-| Auth, API/service, fixture | `accounts.ts`, `service.ts`, `academicFixtures.ts`, `academicService.ts`, `fixtures.ts`, `portalFixtures.ts`, `quizFixtures.ts`, `conceptDetails.ts`, `prototypeGraph.json`, `viteFixturePlugin.ts`, `MockVideoModal.tsx` |
+| Auth, API/service, fixture | `accounts.ts`, `credentialGuard.ts`, `uiExamples.ts`, `service.ts`, `academicFixtures.ts`, `academicService.ts`, `fixtures.ts`, `portalFixtures.ts`, `quizFixtures.ts`, `conceptDetails.ts`, `prototypeGraph.json`, `viteFixturePlugin.ts`, `MockVideoModal.tsx` |
 | Browser runner | `browser-smoke.cjs` |
 | Dữ liệu Master Graph | `G4LMS_DSA_MMT_Master_Graphs/DSA_CO2003_Master_v12_Gemini_3.1_Flash_Lite_Flash_Preview.json`, `G4LMS_DSA_MMT_Master_Graphs/DSA_CO2003_Master_v13_GPT_Luna_6_DeepSeek_V4_Flash.json`, `G4LMS_DSA_MMT_Master_Graphs/MMT_CO3093_Master_v8_Gemini_3.1_Flash_Lite_Flash_Preview.json` |
 | Test fixtures (không phải test runner) | `test-fixtures/chapterDisposition.mjs`, `test-fixtures/studentLearningPath.mjs` |
-| Học liệu PDF | `public/materials/CO2003_Ch1_Slides.pdf`, `CO2003_Ch2_Slides.pdf`, `CO2003_Ch3_Slides.pdf`, `CO2003_Ch4_Slides.pdf`, `CO2003_Ch5_Slides.pdf`, `CO2003_Syllabus.pdf`; `CO3093_Ch1_Slides.pdf`, `CO3093_Ch2_Slides.pdf`, `CO3093_Ch3_Slides.pdf`, `CO3093_Ch4_Slides.pdf`, `CO3093_Ch5_Slides.pdf`, `CO3093_Ch6_Slides.pdf`, `CO3093_Ch8_Slides.pdf`, `CO3093_Roadmap.pdf`, `CO3093_Syllabus.pdf` |
-| Ảnh bằng chứng có sẵn | `browser-evidence/01-student-home.png`, `02-teacher-authoring.png`, `03-faculty-login.png`, `04-faculty-dashboard.png`, `05-faculty-master-graph.png`, `06-admin-master-graph.png` |
+| Học liệu PDF | `mockdata/public/materials/CO2003_Ch1_Slides.pdf`, `CO2003_Ch2_Slides.pdf`, `CO2003_Ch3_Slides.pdf`, `CO2003_Ch4_Slides.pdf`, `CO2003_Ch5_Slides.pdf`, `CO2003_Syllabus.pdf`; `CO3093_Ch1_Slides.pdf`, `CO3093_Ch2_Slides.pdf`, `CO3093_Ch3_Slides.pdf`, `CO3093_Ch4_Slides.pdf`, `CO3093_Ch5_Slides.pdf`, `CO3093_Ch6_Slides.pdf`, `CO3093_Ch8_Slides.pdf`, `CO3093_Roadmap.pdf`, `CO3093_Syllabus.pdf` |
 
 ### Page, API client và fixture
 
@@ -205,14 +204,14 @@ Audit đối chiếu `mockdata/`, route trong `src/App.tsx`, Login/Auth, `src/ap
 | Page/route đang dùng | API mock và fixture liên quan |
 | --- | --- |
 | LoginPage `/login`, đổi mật khẩu `/change-password` | Auth service, `accounts.ts`; hồ sơ development và role |
-| Student `/home`, `/courses`, `/courses/:courseId/*`, `/grades`, `/profile/student`, `/preferences`, `/messages` | Dashboard/course/graph/quiz/assignment/attendance/grade/message methods trong `service.ts`; `fixtures.ts`, `portalFixtures.ts`, `quizFixtures.ts`, `conceptDetails.ts`, `prototypeGraph.json`, `public/materials/*` |
+| Student `/home`, `/courses`, `/courses/:courseId/*`, `/grades`, `/profile/student`, `/preferences`, `/messages` | Dashboard/course/graph/quiz/assignment/attendance/grade/message methods trong `service.ts`; `fixtures.ts`, `portalFixtures.ts`, `quizFixtures.ts`, `conceptDetails.ts`, `prototypeGraph.json`, `mockdata/public/materials/*` |
 | Teacher `/teacher/courses/*`, `/profile/teacher`, `/messages` | Course/roster/gradebook/authoring/job/quiz/assignment/attendance/file/message methods trong `service.ts`; `fixtures.ts`, `portalFixtures.ts`, `quizFixtures.ts`, PDF materials |
 | Faculty `/faculty/*` (overview, majors, programs, subjects, grade schemes, Master Graph, drafts, versions, profile) | `academicService.ts` + `academicFixtures.ts`; shared `g4lms.mock.academic.v1`; profile/auth qua `service.ts` |
 | Admin `/admin/*` (dashboard, users, enrollments, Master Graph/drafts/versions, permissions, student records, terms, sections) | Admin/LMS methods trong `service.ts`, `academicService.ts` + `academicFixtures.ts`; shared `g4lms.mock.academic.v1` cho nghiệp vụ học vụ |
 
 `accounts.ts` được dùng bởi LoginPage qua auth client; `viteFixturePlugin.ts` phục vụ fixture file trong development; graph JSON, PDFs và test-fixtures là tài sản/fixture được service hoặc runner tham chiếu, không phải toàn bộ đều được mọi route sử dụng. Đây là ánh xạ cấp route/service, không xác nhận mọi fixture có foreign key hoặc đã được từng page đọc/ghi.
 
-Một số dữ liệu mẫu vẫn đặt trực tiếp trong component: lựa chọn Khoa mặc định ở `src/pages/AdminDashboardPage.tsx` và `src/pages/TeacherCoursesPage.tsx`, cùng placeholder tên ở Admin form. Những giá trị này là UI defaults/placeholders, không phải bản ghi dùng chung trong mock store.
+Các lựa chọn Khoa và ví dụ dữ liệu trong Admin, Teacher cùng placeholder mã học phần trong graph editor đã được chuyển vào `mockdata/accounts.ts` và `mockdata/uiExamples.ts`. `mockdata/public/materials/` chứa PDF demo; component chỉ giữ nhãn hướng dẫn và logic giao diện.
 
 ### Liên kết liên vai trò và thao tác
 

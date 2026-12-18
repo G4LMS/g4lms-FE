@@ -1,7 +1,12 @@
 import type { Role, User } from '../src/types';
 
 export const mockPassword = 'G4LMS-dev-2026!';
-export const facultyScope = 'Khoa Khoa học Máy tính';
+export const mockFacultyOptions = [
+  'Khoa Khoa học Máy tính',
+  'Khoa Khoa học Ứng dụng',
+  'Khoa Điện - Điện tử',
+] as const;
+export const facultyScope = mockFacultyOptions[0];
 export const mockStudentCode = '2252001';
 export const mockInstructorId = 'usr-teacher-demo';
 export const mockAccounts: Record<Role, User> = {

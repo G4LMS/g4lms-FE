@@ -24,14 +24,16 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+html { overflow-y: scroll; scrollbar-gutter: stable; }
 body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--text); background: var(--bg); font-size: 13.5px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; box-shadow: var(--ring); }
-::-webkit-scrollbar { width: 7px; height: 7px; }
-::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+* { scrollbar-color: #cbd5e1 #f1f5f9; scrollbar-width: thin; }
 a { color: var(--primary); text-decoration: none; cursor: pointer; }
 h1, h2, h3, h4, p { margin: 0; }
 .muted { color: var(--muted); }
@@ -305,6 +307,7 @@ h1, h2, h3, h4, p { margin: 0; }
 /* ---------- graph shell ---------- */
 .graph-body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); background: #fff; position: relative; }
 .graph-stage { flex: 1; min-width: 0; position: relative; background: radial-gradient(#e9eef2 1px, transparent 1px) 0 0 / 18px 18px, #fbfcfd; overflow: hidden; }
+.graph-stage.wizard-stage-host { overflow-x: hidden; overflow-y: auto; }
 .profile-container { max-width: 860px; padding-top: 32px; }
 .profile-heading { display: flex; align-items: end; justify-content: space-between; margin-bottom: 18px; }
 .profile-heading h1 { margin: 4px 0 0; font-size: 26px; }

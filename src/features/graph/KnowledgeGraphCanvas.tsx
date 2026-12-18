@@ -1,5 +1,6 @@
 ﻿import { canOpenStep, stepState } from './studentLearningPath';
 import * as d3 from 'd3';
+import { mockUiExamples } from '../../../mockdata/uiExamples';
 import {
   CheckCircle2,
   ChevronDown,
@@ -2096,7 +2097,7 @@ export function KnowledgeGraphCanvas({
                         <input
                           value={quickLos}
                           onChange={(e) => setQuickLos(e.target.value)}
-                          placeholder="Danh sách LO (VD: CO3093.LO1.1, CO3093.LO1.2)"
+                          placeholder={`Danh sách LO (VD: ${mockUiExamples.learningOutcomeCodes})`}
                           style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid var(--line)', background: '#fff', fontSize: 12 }}
                         />
                         <textarea
@@ -2849,7 +2850,7 @@ export function KnowledgeGraphCanvas({
                   <input
                     value={newNodeLos}
                     onChange={(e) => setNewNodeLos(e.target.value)}
-                    placeholder="VD: CO3093.LO1.1, CO3093.LO1.2"
+                    placeholder={`VD: ${mockUiExamples.learningOutcomeCodes}`}
                     style={{ padding: '7px 10px', borderRadius: 6, border: '1px solid var(--line)', fontWeight: 400 }}
                   />
                 </label>
