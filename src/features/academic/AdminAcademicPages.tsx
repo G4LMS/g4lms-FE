@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useDialog } from '../common/DialogProvider';
 import { AcademicForm, field } from './CatalogPages';
 import { AcademicUnavailable, useAcademicWorkspace } from './Workspace';
 
@@ -13,7 +14,9 @@ const titles: Record<Section, string> = {
 };
 
 export function AdminAcademicPage({ section }: { section: Section }) {
-  const { catalog } = useAcademicWorkspace();
+  const { catalog, mutate } = useAcademicWorkspace();
+  const dialog = useDialog();
+  const [facActionError, setFacActionError] = useState('');
   const [recordId, setRecordId] = useState('');
   const [query, setQuery] = useState('');
   const [termId, setTermId] = useState('');
@@ -42,11 +45,33 @@ export function AdminAcademicPage({ section }: { section: Section }) {
           <label className="field"><span>Mã Khoa</span><input name="code" required defaultValue={facultyItem?.code} placeholder="VD: CSE" /></label>
           <label className="field"><span>Tên Khoa</span><input name="name" required defaultValue={facultyItem?.name} placeholder="VD: Khoa Khoa học và Kỹ thuật Máy tính" /></label>
         </AcademicForm>
+        {facActionError && <p className="form-error" role="alert" style={{ marginTop: 8 }}>{facActionError}</p>}
         {catalog && catalog.faculties.length > 0 && (
           <div className="academic-table" style={{ marginTop: 14 }}>
             <table className="admin-table">
-              <thead><tr><th>Mã Khoa</th><th>Tên Khoa</th></tr></thead>
-              <tbody>{catalog.faculties.map((f) => <tr key={f.id}><td><code>{f.code}</code></td><td>{f.name}</td></tr>)}</tbody>
+              <thead><tr><th>Mã Khoa</th><th>Tên Khoa</th><th>Thao tác</th></tr></thead>
+              <tbody>{catalog.faculties.map((f) => <tr key={f.id}>
+                <td><code>{f.code}</code></td>
+                <td>{f.name}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn btn-reject sm"
+                    onClick={async () => {
+                      setFacActionError('');
+                      if (!(await dialog.confirm(`Xóa Khoa "${f.name}"? Chỉ xóa được nếu Khoa chưa có ngành trực thuộc.`))) return;
+                      try {
+                        await mutate({ type: 'facultyDelete', id: f.id });
+                        if (recordId === f.id) setRecordId('');
+                      } catch (reason) {
+                        setFacActionError(reason instanceof Error ? reason.message : 'Không thể xóa Khoa.');
+                      }
+                    }}
+                  >
+                    Xóa Khoa
+                  </button>
+                </td>
+              </tr>)}</tbody>
             </table>
           </div>
         )}

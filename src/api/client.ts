@@ -178,7 +178,7 @@ function authoringJob<T>(path: string, input: unknown, key: string) {
 }
 
 export const api = {
-  login: async (identity: string, password: string, role: Role): Promise<User> => {
+  login: async (identity: string, password: string, role?: Role): Promise<User> => {
     if (!password.trim()) throw new ApiError('Nhập mật khẩu để đăng nhập Core LMS.', 400);
     if (USE_MOCK_API) return mockApi.login(identity, password, role);
     if (await isDevelopmentMockPassword(password)) {
@@ -187,7 +187,7 @@ export const api = {
     if (import.meta.env.DEV && password === mockPassword) throw new ApiError('Tài khoản kiểm thử chỉ dùng khi bật mock trong development.', 400);
     const response = await request<{ user: Omit<User, 'accessToken'>; accessToken: string }>(
       '/auth/login',
-      json('POST', { identity, password, role }),
+      json('POST', role ? { identity, password, role } : { identity, password }),
     );
     return { ...response.user, accessToken: response.accessToken };
   },
@@ -803,7 +803,7 @@ export const api = {
     input: {
       id?: string | null;
       title: string;
-      role: 'definition' | 'example';
+      role: 'definition' | 'example' | 'video' | 'reference';
       bodyText?: string | null;
       url?: string | null;
       pageFrom?: number | null;

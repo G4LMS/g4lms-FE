@@ -369,21 +369,17 @@ export default function AdminDashboardPage() {
                 <strong>Quản lý Người dùng</strong>
                 <span>Xem danh sách, tìm kiếm, đặt lại mật khẩu hoặc xóa tài khoản.</span>
               </Link>
-              <Link to="/admin/enrollments" className="admin-shortcut">
+              <Link to="/admin/program-management" className="admin-shortcut">
+                <strong>Quản trị chương trình</strong>
+                <span>Quản lý lớp học phần, ghi danh sinh viên, học kỳ và danh mục Khoa.</span>
+              </Link>
+              <Link to="/admin/program-management?tab=enrollments" className="admin-shortcut">
                 <strong>Quản lý Ghi danh</strong>
                 <span>Gán sinh viên vào lớp học phần và theo dõi tiến độ ghi danh.</span>
               </Link>
-              <Link to="/admin/faculties" className="admin-shortcut">
-                <strong>Danh mục Khoa</strong>
-                <span>Tạo, cập nhật danh sách Khoa làm phạm vi phân quyền cho Cán bộ Khoa.</span>
-              </Link>
-              <Link to="/admin/master-graph" className="admin-shortcut">
-                <strong>Đồ thị chương trình (Master Graph)</strong>
-                <span>Tra cứu chỉ đọc Ngành → CTĐT → Bộ môn → Học phần &amp; quan hệ liên môn.</span>
-              </Link>
-              <Link to="/admin/program-reviews" className="admin-shortcut">
+              <Link to="/admin/program-management?tab=reviews" className="admin-shortcut">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <strong>Hàng đợi bản nháp chờ duyệt</strong>
+                  <strong>Khoa &amp; Duyệt CTĐT</strong>
                   {USE_MOCK_API && currentUser && (() => {
                     const pendingCount = getAcademicCatalog(currentUser).versions.filter((v) => v.status === 'submitted').length;
                     return pendingCount > 0 ? <span className="pill-badge amber">{pendingCount} chờ duyệt</span> : null;

@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 type DialogRequest =
@@ -83,7 +84,14 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             onClick={(event) => event.stopPropagation()}
             onSubmit={handleSubmit}
           >
-            <h2 id="g4-dialog-title" className="dialog-title">{request.title}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              {request.kind === 'confirm' && /xóa|gỡ|hủy/i.test(request.message) && (
+                <span className="dialog-warn-icon" aria-hidden="true">
+                  <AlertTriangle size={18} color="var(--red)" />
+                </span>
+              )}
+              <h2 id="g4-dialog-title" className="dialog-title">{request.title}</h2>
+            </div>
             <p className="dialog-message">{request.message}</p>
             {request.kind === 'prompt' && (
               <input
@@ -103,8 +111,12 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                   {request.cancelLabel ?? 'Hủy'}
                 </button>
               )}
-              <button type="submit" className="btn btn-primary" autoFocus={request.kind !== 'prompt'}>
-                {request.confirmLabel ?? 'Xác nhận'}
+              <button
+                type="submit"
+                className={request.kind === 'confirm' && /xóa|gỡ|hủy/i.test(request.message) ? 'btn btn-danger' : 'btn btn-primary'}
+                autoFocus={request.kind !== 'prompt'}
+              >
+                {request.confirmLabel ?? (/xóa/i.test(request.message) ? 'Xóa' : 'Xác nhận')}
               </button>
             </div>
           </form>

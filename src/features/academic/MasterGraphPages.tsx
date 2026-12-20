@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useDialog } from '../common/DialogProvider';
 import { KnowledgeGraphCanvas } from '../graph/KnowledgeGraphCanvas';
 import { AcademicForm, field } from './CatalogPages';
 import {
@@ -26,17 +27,32 @@ const statusBadgeClass: Record<ProgramVersion['status'], string> = {
 };
 
 function VersionTable({ versions }: { versions: ProgramVersion[] }) {
-  const { base } = useAcademicWorkspace();
+  const { base, role, mutate } = useAcademicWorkspace();
+  const dialog = useDialog();
   if (!versions.length) return <p className="muted">Không có phiên bản phù hợp.</p>;
   return (
     <div className="academic-table"><table className="admin-table">
-      <thead><tr><th>Chương trình</th><th>Bản đồ</th><th>Trạng thái</th><th>Cập nhật</th><th>Chi tiết</th></tr></thead>
+      <thead><tr><th>Chương trình</th><th>Bản đồ</th><th>Trạng thái</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
       <tbody>{versions.map((version) => <tr key={version.id}>
         <td>{version.program.name} · {version.program.cohort}</td>
         <td><code>{version.revision}</code></td>
         <td><span className={statusBadgeClass[version.status]}>{statusLabels[version.status]}</span></td>
         <td>{version.date}</td>
-        <td><Link to={`${base}/master-graph/versions/${version.id}`}>Xem {version.revision}</Link></td>
+        <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <Link className="btn btn-outline sm" to={`${base}/master-graph/versions/${version.id}`}>Xem {version.revision}</Link>
+          {role === 'faculty' && version.status === 'draft' && (
+            <button
+              type="button"
+              className="btn btn-reject sm"
+              onClick={async () => {
+                if (!(await dialog.confirm(`Xóa bản nháp ${version.program.name} (${version.revision})?`))) return;
+                await mutate({ type: 'versionDelete', versionId: version.id });
+              }}
+            >
+              Xóa nháp
+            </button>
+          )}
+        </td>
       </tr>)}</tbody>
     </table></div>
   );
@@ -107,9 +123,11 @@ export function MasterGraphPage() {
       <h1>Master Graph cấp chương trình</h1>
       <p>{role === 'admin' ? 'Xem cấu trúc, phiên bản và lịch sử phát hành của đồ thị chương trình.' : 'Duyệt từ ngành đến chương trình, bộ môn và học phần.'}</p>
       <div className="review-toolbar" style={{ margin: '10px 0' }}>
-        <Link className="btn btn-outline sm" to={role === 'admin' ? `${base}/program-reviews` : `${base}/drafts`}>
-          {role === 'admin' ? 'Hàng đợi bản nháp chờ xét duyệt' : 'Bản nháp và phản hồi'}
-        </Link>
+        {role === 'admin' && (
+          <Link className="btn btn-outline sm" to={`${base}/program-reviews`}>
+            Hàng đợi bản nháp chờ xét duyệt
+          </Link>
+        )}
         {role === 'faculty' && activeDraft && (
           <Link className="btn btn-primary sm" to={`${base}/wizard/${activeDraft.id}`}>
             Mở Wizard K1–K4 ({activeDraft.revision})

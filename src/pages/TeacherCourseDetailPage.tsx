@@ -6,6 +6,7 @@ import { AppHeader } from '../features/layout/AppHeader';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
 import { ConceptAuthoringWorkspace } from '../features/teacher/ConceptAuthoringWorkspace';
+import { TeacherGradeSchemePanel } from '../features/teacher/TeacherGradeSchemePanel';
 import type { RosterStudent, TeacherGradeRow } from '../types';
 
 const TABS = [
@@ -13,9 +14,10 @@ const TABS = [
   ['content', 'Nội dung'],
   ['students', 'Học viên'],
   ['grades', 'Điểm số'],
+  ['grade-scheme', 'Cơ cấu điểm'],
 ] as const;
 
-export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'students' | 'grades' }) {
+export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'students' | 'grades' | 'grade-scheme' }) {
   const { courseId = '' } = useParams();
   const nav = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -132,6 +134,7 @@ export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'stu
                     content: 'Content',
                     students: 'Students',
                     grades: 'Grades',
+                    'grade-scheme': 'Grade Scheme',
                   } as Record<string, string>)[id]}
             </button>
           ))}
@@ -554,6 +557,14 @@ export default function TeacherCourseDetailPage({ tab }: { tab: 'content' | 'stu
               </>
             )}
           </section>
+        )}
+
+        {tab === 'grade-scheme' && (
+          <TeacherGradeSchemePanel
+            courseId={courseId}
+            courseName={courseName}
+            isAuthorized={!courseData || courseData.some((c) => c.id === courseId)}
+          />
         )}
       </main>
     </div>

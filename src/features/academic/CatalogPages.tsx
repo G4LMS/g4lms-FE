@@ -6,9 +6,7 @@ import { useAsync } from '../common/useAsync';
 import { KnowledgeGraphCanvas } from '../graph/KnowledgeGraphCanvas';
 import {
   statusLabels,
-  validateGradeScheme,
   type AcademicAction,
-  type GradeComponent,
   type Major,
   type Program,
   type Subject,
@@ -161,24 +159,17 @@ export function FacultyOverview() {
           </div>
         </section>
       )}
-
-      <div className="academic-shortcuts">
-        <Link to={`${base}/majors`}>Quản lý ngành đào tạo</Link>
-        <Link to={`${base}/programs`}>Khung chương trình &amp; Nhân bản</Link>
-        <Link to={`${base}/subjects`}>Danh mục học phần (Catalog)</Link>
-        <Link to={`${base}/grade-schemes`}>Cơ cấu điểm học phần (FR11.1)</Link>
-        <Link to={`${base}/master-graph`}>Master Graph cấp Khoa</Link>
-        <Link to={`${base}/drafts`}>Bản nháp và phản hồi</Link>
-      </div>
     </main>
   );
 }
 
 export function MajorsPage() {
   const { base, catalog, mutate } = useAcademicWorkspace();
+  const dialog = useDialog();
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [editingMajor, setEditingMajor] = useState<Major | null>(null);
+  const [actionError, setActionError] = useState('');
   const majors = catalog?.majors ?? [];
   const filtered = majors.filter((major) => matches(query, major.code, major.name));
   return (
@@ -203,6 +194,7 @@ export function MajorsPage() {
           </AcademicForm>
         </section>
       )}
+      {actionError && <p className="form-error" role="alert" style={{ marginBottom: 8 }}>{actionError}</p>}
       {!catalog ? <AcademicUnavailable resource="Danh mục ngành" /> : filtered.length ? (
         <div className="academic-table"><table className="admin-table">
           <thead><tr><th>Mã ngành</th><th>Tên ngành</th><th>Đơn vị</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -216,6 +208,21 @@ export function MajorsPage() {
               <button type="button" className="btn btn-outline sm" onClick={() => { setCreating(false); setEditingMajor(major); }}>Sửa</button>
               <button type="button" className="btn btn-outline sm" onClick={() => void mutate({ type: 'majorArchive', id: major.id, archived: !major.archived })}>
                 {major.archived ? 'Khôi phục' : 'Lưu trữ'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-reject sm"
+                onClick={async () => {
+                  setActionError('');
+                  if (!(await dialog.confirm(`Xóa ngành "${major.code} · ${major.name}"? Ngành đã có khung CTĐT sẽ được chặn xóa cứng.`))) return;
+                  try {
+                    await mutate({ type: 'majorDelete', id: major.id });
+                  } catch (reason) {
+                    setActionError(reason instanceof Error ? reason.message : 'Không thể xóa ngành.');
+                  }
+                }}
+              >
+                Xóa
               </button>
             </td>
           </tr>)}</tbody>
@@ -351,6 +358,30 @@ export function ProgramDetailsPage() {
 
       {editing && <ProgramForm key={program.id} program={program} onDone={() => setEditing(false)} />}
 
+      {versions.length > 0 && (
+        <section className="admin-card" style={{ marginBottom: 14 }}>
+          <h2 style={{ marginBottom: 8 }}>Phiên bản &amp; Trạng thái bản nháp đồ thị ({versions.length})</h2>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {versions.map((v) => (
+              <div key={v.id} className="proposal-card">
+                <div className="proposal-head">
+                  <div>
+                    <strong><code>{v.revision}</code></strong> · <span className="muted-s">Cập nhật: {v.date}</span>
+                    {v.feedback && <p className="form-error" style={{ marginTop: 4 }}>Lý do trả lại: {v.feedback}</p>}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className={`pill-badge ${v.status === 'published' ? 'green' : v.status === 'returned' ? 'red' : v.status === 'submitted' ? 'amber' : ''}`}>
+                      {statusLabels[v.status]}
+                    </span>
+                    <Link className="btn btn-primary sm" to={`${base}/wizard/${v.id}`}>Mở Wizard K1–K4</Link>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {creatingDept && (
         <section className="admin-card">
           <h2>Thêm bộ môn mới vào {program.name}</h2>
@@ -479,7 +510,9 @@ export function ProgramDetailsPage() {
 
 export function SubjectsPage() {
   const { base, catalog, mutate } = useAcademicWorkspace();
+  const dialog = useDialog();
   const [params, setParams] = useSearchParams();
+  const [subjectActionError, setSubjectActionError] = useState('');
   const [query, setQuery] = useState('');
   const [graphFilter, setGraphFilter] = useState<'all' | 'published' | 'draft' | 'none'>('all');
   const [creating, setCreating] = useState(false);
@@ -637,11 +670,11 @@ export function SubjectsPage() {
         </section>
       )}
 
+      {subjectActionError && <p className="form-error" role="alert" style={{ marginBottom: 8 }}>{subjectActionError}</p>}
       {!catalog ? <AcademicUnavailable resource="Danh mục học phần" /> : (
         <div className="academic-table"><table className="admin-table">
-          <thead><tr><th>Mã</th><th>Tên học phần</th><th>TC</th><th>Khối kiến thức</th><th>Trạng thái Đồ thị Môn (Live)</th><th>Cơ cấu điểm</th><th>Thao tác</th></tr></thead>
+          <thead><tr><th>Mã</th><th>Tên học phần</th><th>TC</th><th>Khối kiến thức</th><th>Trạng thái Đồ thị Môn (Live)</th><th>Thao tác</th></tr></thead>
           <tbody>{filteredSubjects.map((subject) => {
-            const hasScheme = catalog.schemes.some((sc) => sc.subjectId === subject.id);
             const gStatus = subject.graphStatus ?? 'none';
             return (
               <tr key={subject.id} style={subject.archived ? { opacity: 0.65 } : undefined}>
@@ -663,12 +696,26 @@ export function SubjectsPage() {
                     <span className="pill-badge">Chưa có đồ thị</span>
                   )}
                 </td>
-                <td><span className={`pill-badge ${hasScheme ? 'green' : ''}`}>{hasScheme ? 'Đã cấu hình' : 'Chưa áp dụng'}</span></td>
                 <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <Link className="btn btn-outline sm" to={`${base}/subjects/${subject.id}`}>Xem đồ thị</Link>
                   <button type="button" className="btn btn-outline sm" onClick={() => { setCreating(false); setEditing(subject); }}>Sửa</button>
                   <button type="button" className="btn btn-outline sm" onClick={() => void mutate({ type: 'subjectArchive', id: subject.id, archived: !subject.archived })}>
                     {subject.archived ? 'Khôi phục' : 'Lưu trữ'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-reject sm"
+                    onClick={async () => {
+                      setSubjectActionError('');
+                      if (!(await dialog.confirm(`Xóa học phần "${subject.code} · ${subject.name}"? Học phần đang gắn trong CTĐT hoặc đã phát hành đồ thị sẽ được chặn xóa cứng.`))) return;
+                      try {
+                        await mutate({ type: 'subjectDelete', id: subject.id });
+                      } catch (reason) {
+                        setSubjectActionError(reason instanceof Error ? reason.message : 'Không thể xóa học phần.');
+                      }
+                    }}
+                  >
+                    Xóa
                   </button>
                 </td>
               </tr>
@@ -689,7 +736,6 @@ export function SubjectDetailsPage() {
   if (!catalog) return <main className="dashboard-section"><h1>Chi tiết học phần</h1><AcademicUnavailable resource="Bản phát hành đồ thị học phần" /></main>;
   if (!subject) return <AcademicNotFound />;
   const graph = USE_MOCK_API ? (subject.publishedGraph ?? data) : data;
-  const schemes = catalog.schemes.filter((s) => s.subjectId === subject.id);
 
   return (
     <main className="dashboard-section">
@@ -711,11 +757,6 @@ export function SubjectDetailsPage() {
           )}
         </div>
       )}
-      {schemes.length > 0 && (
-        <p className="muted-s" style={{ marginBottom: 10 }}>
-          Cơ cấu điểm áp dụng: {schemes[0].components.map((c) => `${c.name} (${c.weight}%)`).join(' · ')}
-        </p>
-      )}
       <h2>Đồ thị tri thức học phần đã phát hành (Chỉ đọc · Tầng 2)</h2>
       {graph ? (
         <div className="academic-graph">
@@ -728,61 +769,6 @@ export function SubjectDetailsPage() {
       ) : (
         <p className="muted">Chưa có đồ thị học phần đã phát hành.</p>
       )}
-    </main>
-  );
-}
-
-function GradeEditor({ original, programId, subjectId }: { original: GradeComponent[]; programId: string; subjectId: string }) {
-  const [rows, setRows] = useState(original.length ? original : [
-    { name: 'Quá trình', weight: 20 },
-    { name: 'Bài tập lớn', weight: 30 },
-    { name: 'Cuối kỳ', weight: 50 },
-  ]);
-  const total = rows.reduce((sum, row) => sum + row.weight, 0);
-  function update(index: number, fields: Partial<GradeComponent>) {
-    setRows((items) => items.map((item, current) => current === index ? { ...item, ...fields } : item));
-  }
-  return (
-    <AcademicForm action="Lưu cơ cấu điểm (FR11.1)" verify={() => validateGradeScheme(rows)}
-      command={() => ({ type: 'grade', programId, subjectId, components: rows })}>
-      {rows.map((row, index) => <div className="academic-filters" key={index}>
-        <label className="field"><span>Tên thành phần {index + 1}</span><input required value={row.name} onChange={(event) => update(index, { name: event.target.value })} /></label>
-        <label className="field"><span>Tỷ trọng (%) {index + 1}</span><input required type="number" min={0.01} max={100} step="0.01"
-          value={row.weight || ''} onChange={(event) => update(index, { weight: Number(event.target.value) })} /></label>
-        <button className="btn btn-outline sm" type="button" onClick={() => setRows(rows.filter((_, current) => index !== current))}>Bỏ</button>
-      </div>)}
-      <p role="status">Tổng tỷ trọng: <strong>{Number(total.toFixed(2))}%</strong></p>
-      <button className="btn btn-outline" type="button" onClick={() => setRows([...rows, { name: '', weight: 0 }])}>+ Thêm thành phần</button>
-    </AcademicForm>
-  );
-}
-
-export function GradeSchemesPage() {
-  const { catalog } = useAcademicWorkspace();
-  const [programId, setProgramId] = useState('');
-  const [subjectId, setSubjectId] = useState('');
-  const program = catalog?.programs.find((item) => item.id === programId) ?? catalog?.programs[0];
-  const subjects = catalog?.subjects.filter((subject) =>
-    program?.departments.some((department) => department.subjectIds.includes(subject.id))) ?? [];
-  const subject = subjects.find((item) => item.id === subjectId) ?? subjects[0];
-  const scheme = catalog?.schemes.find((item) => item.subjectId === subject?.id && item.programId === program?.id);
-  return (
-    <main className="dashboard-section">
-      <h1>Cơ cấu điểm học phần (FR11.1)</h1>
-      <p className="muted">Cơ cấu điểm khai báo tại đây sẽ tự động đồng bộ sang form tạo bài tập của Giảng viên (FR11.2).</p>
-      <div className="academic-filters" style={{ marginTop: 10 }}>
-        <label className="field"><span>Phạm vi chương trình</span><select value={program?.id ?? ''} onChange={(event) => { setProgramId(event.target.value); setSubjectId(''); }}>
-          {!program && <option value="">Chưa có dữ liệu chương trình</option>}
-          {catalog?.programs.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.version}</option>)}
-        </select></label>
-        <label className="field"><span>Học phần</span><select value={subject?.id ?? ''} onChange={(event) => setSubjectId(event.target.value)}>
-          {!subject && <option value="">Chưa có học phần</option>}
-          {subjects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
-        </select></label>
-      </div>
-      {!catalog && <AcademicUnavailable resource="Cơ cấu điểm áp dụng theo phiên bản" />}
-      {scheme ? <p className="admin-success">Đã cấu hình · Phiên bản {scheme.version}</p> : <p className="muted">Chưa áp dụng cơ cấu điểm cho học phần đang chọn (có thể cấu hình ngay bên dưới).</p>}
-      {program && subject && <GradeEditor key={`${program.id}:${subject.id}`} original={scheme?.components ?? []} programId={program.id} subjectId={subject.id} />}
     </main>
   );
 }

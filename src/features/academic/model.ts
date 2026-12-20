@@ -117,7 +117,12 @@ export type ProgramVersion = {
   prerequisiteRules?: Record<string, ConditionGroup>;
 };
 
-export type GradeComponent = { name: string; weight: number };
+export type GradeComponent = {
+  id?: string;
+  name: string;
+  category?: 'attendance' | 'assignment' | 'quiz' | 'midterm' | 'final' | 'project' | 'other';
+  weight: number;
+};
 export type GradeScheme = { subjectId: string; programId: string; version: string; components: GradeComponent[] };
 export type AcademicCatalog = {
   faculties: Faculty[];
@@ -137,8 +142,10 @@ export type AcademicCatalog = {
 
 export type AcademicAction =
   | { type: 'faculty'; id?: string; code: string; name: string }
+  | { type: 'facultyDelete'; id: string }
   | { type: 'major'; id?: string; code: string; name: string; faculty?: string }
   | { type: 'majorArchive'; id: string; archived: boolean }
+  | { type: 'majorDelete'; id: string }
   | { type: 'program'; id?: string; majorId: string; name: string; cohort: string; version: string }
   | { type: 'programClone'; sourceProgramId: string; cohort: string; version: string; name?: string }
   | { type: 'department'; programId: string; id?: string; name: string }
@@ -158,6 +165,7 @@ export type AcademicAction =
       plannedSemester?: number;
     }
   | { type: 'subjectArchive'; id: string; archived: boolean }
+  | { type: 'subjectDelete'; id: string }
   | { type: 'subjectClearBridgeReview'; id: string }
   | {
       type: 'subjectImport';
@@ -179,15 +187,20 @@ export type AcademicAction =
       prerequisiteRules?: Record<string, ConditionGroup>;
     }
   | { type: 'submit'; versionId: string; revision: string; note: string }
+  | { type: 'withdraw'; versionId: string; revision: string }
+  | { type: 'versionDelete'; versionId: string }
   | { type: 'return'; versionId: string; revision: string; feedback: string }
   | { type: 'publish'; versionId: string; revision: string; fingerprint?: string }
   | { type: 'bridgeUpsert'; bridge: CrossCourseBridge }
   | { type: 'bridgeReview'; bridgeId: string; status: 'approved' | 'rejected' }
+  | { type: 'bridgeDelete'; bridgeId: string }
   | { type: 'notificationRead'; id: string }
   | { type: 'scope'; id: string; scope: string }
   | { type: 'record'; id?: string; code: string; name: string; major: string; cohort: string }
   | { type: 'term'; id?: string; code: string; name: string; startsOn: string; endsOn: string }
+  | { type: 'termDelete'; id: string }
   | { type: 'section'; id?: string; code: string; name: string; termId: string; subjectId: string; lecturerId?: string }
+  | { type: 'sectionDelete'; id: string }
   | { type: 'enroll'; studentId: string; sectionId: string }
   | { type: 'resetSeed' };
 

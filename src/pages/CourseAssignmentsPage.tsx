@@ -250,11 +250,18 @@ export default function CourseAssignmentsPage() {
 
         {isTeacher && (
           <form className="assignment-create-card" onSubmit={saveAssignment}>
-            <p className="muted-s">
-              {gradeScheme
-                ? `Đã đồng bộ cơ cấu điểm từ Khoa (${gradeScheme.version ?? 'hiện hành'}): chọn thành phần điểm áp dụng hoặc bỏ trống.`
-                : 'Liên kết bài tập với thành phần điểm chính thức đang chờ hợp đồng Core LMS (hoặc Khoa chưa cấu hình cho môn này).'}
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <p className="muted-s" style={{ margin: 0 }}>
+                {gradeScheme
+                  ? `Đã đồng bộ cơ cấu điểm (${gradeScheme.version ?? 'hiện hành'}): chọn thành phần điểm áp dụng hoặc bỏ trống.`
+                  : 'Môn học chưa thiết lập cơ cấu điểm (hoặc đang chờ hợp đồng Core LMS).'}
+              </p>
+              {!gradeScheme && (
+                <Link className="btn btn-outline sm" to={`/teacher/courses/${courseId}/grade-scheme`}>
+                  Thiết lập cơ cấu điểm
+                </Link>
+              )}
+            </div>
             <h2>{editingAssignment ? (isVi ? 'Chỉnh sửa bài tập' : 'Edit assignment') : (isVi ? 'Tạo bài tập' : 'Create assignment')}</h2>
             <label>
               {isVi ? 'Tên bài tập' : 'Title'}

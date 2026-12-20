@@ -1533,20 +1533,24 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       <div className="wizard-stepper-compact">
         <div className="wizard-stepper-track">
           {[
-            { num: 1 as Step, done: step1Done, title: 'D1. Khung môn học', sub: step1Done ? 'Đã duyệt · Xem lại' : 'Đề cương & LO', locked: false },
-            { num: 2 as Step, done: step2Done, title: 'D2. Bài học theo chương', sub: `${approvedChapters.length}/${outline.chapters.length} chương`, locked: !step1Done },
-            { num: 3 as Step, done: step3Done, title: 'D3. Ghép chương', sub: `${mergedChapters.length}/${outline.chapters.length} đã gộp${masterVersion > 0 ? ` · v${masterVersion}` : ''}`, locked: !step2Done },
-            { num: 4 as Step, done: hasPublishedRelease && allWeeksMerged, title: 'D4. Phát hành môn', sub: justPublished ? `v${latestReleaseNo || masterVersion} · Đã xuất bản` : allWeeksMerged ? 'Sẵn sàng xuất bản' : hasPublishedRelease ? `Đang dùng v${latestReleaseNo || 1}` : 'Chờ nối đủ', locked: !allWeeksMerged && !hasPublishedRelease },
+            { num: 1 as Step, done: step1Done, title: 'D1. Khung môn học', sub: step1Done ? 'Đã duyệt · Xem lại' : 'Đề cương & LO', locked: false, lockTip: '' },
+            { num: 2 as Step, done: step2Done, title: 'D2. Bài học theo chương', sub: `${approvedChapters.length}/${outline.chapters.length} chương`, locked: !step1Done, lockTip: 'Cần duyệt khung môn học (D1) trước.' },
+            { num: 3 as Step, done: step3Done && !relationsStale, title: 'D3. Ghép chương', sub: relationsStale ? 'Cần rà lại quan hệ' : `${mergedChapters.length}/${outline.chapters.length} đã gộp${masterVersion > 0 ? ` · v${masterVersion}` : ''}`, locked: !step2Done, lockTip: 'Cần duyệt ít nhất 1 chương ở D2 trước.', stale: relationsStale },
+            { num: 4 as Step, done: hasPublishedRelease && allWeeksMerged && !relationsStale, title: 'D4. Phát hành môn', sub: justPublished ? `v${latestReleaseNo || masterVersion} · Đã xuất bản` : relationsStale ? 'Cần rà lại D3 trước' : allWeeksMerged ? 'Sẵn sàng xuất bản' : hasPublishedRelease ? `Đang dùng v${latestReleaseNo || 1}` : 'Chờ nối đủ', locked: (!allWeeksMerged && !hasPublishedRelease) || (relationsStale && !hasPublishedRelease), lockTip: 'Cần ghép đủ chương và rà hết cảnh báo ở D3 trước khi phát hành.' },
           ].map((item, idx) => (
             <div key={item.num} className="wizard-step-slot compact">
               <button
                 type="button"
                 disabled={item.locked && step !== item.num}
-                onClick={() => setStep(item.num)}
+                title={item.locked ? item.lockTip : item.title}
+                onClick={() => {
+                  if (item.locked && step !== item.num) return;
+                  setStep(item.num);
+                }}
                 className={`wizard-step-btn compact${step === item.num ? ' active' : ''}${item.done ? ' done' : ''}${item.locked && step !== item.num ? ' locked' : ''}`}
               >
                 <span className="wizard-step-num">
-                  {item.done ? <Check size={12} /> : item.locked && step !== item.num ? <Lock size={11} /> : item.num}
+                  {item.done ? <Check size={12} /> : item.locked && step !== item.num ? <Lock size={11} /> : item.stale ? <AlertTriangle size={11} color="var(--orange)" /> : item.num}
                 </span>
                 <span className="wizard-step-meta">
                   <b>{item.title}</b>

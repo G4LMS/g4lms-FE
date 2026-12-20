@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CheckCircle2, FileText, GitBranch, Layers, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, FileText, GitBranch, Layers, Lock, RotateCcw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useDialog } from '../common/DialogProvider';
@@ -48,18 +48,46 @@ export function ProgramGraphWizardPage() {
   const [searchParams] = useSearchParams();
 
   const version = catalog?.versions.find((v) => v.id === versionId);
-  const storageKey = `g4lms.faculty.wizard.step.${versionId}`;
+  const stateKey = `g4lms.faculty.wizard.state.${versionId}`;
+
+  const [wizardState, setWizardState] = useState<{ maxUnlockedStep: WizardStep; staleFromStep: number | null }>(() => {
+    try {
+      const raw = localStorage.getItem(stateKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { maxUnlockedStep?: number; staleFromStep?: number | null };
+        const max = parsed.maxUnlockedStep && parsed.maxUnlockedStep >= 1 && parsed.maxUnlockedStep <= 4
+          ? (parsed.maxUnlockedStep as WizardStep)
+          : 1;
+        return { maxUnlockedStep: max, staleFromStep: parsed.staleFromStep ?? null };
+      }
+    } catch {
+      // ignore invalid storage
+    }
+    return { maxUnlockedStep: 1, staleFromStep: null };
+  });
+
+  const maxUnlockedStep = version?.status === 'submitted' || version?.status === 'published'
+    ? (4 as WizardStep)
+    : wizardState.maxUnlockedStep;
 
   const [step, setStep] = useState<WizardStep>(() => {
     const qStep = Number(searchParams.get('step'));
-    if (qStep >= 1 && qStep <= 4) return qStep as WizardStep;
-    const saved = Number(sessionStorage.getItem(storageKey));
-    return saved >= 1 && saved <= 4 ? (saved as WizardStep) : 1;
+    if (qStep >= 1 && qStep <= 4) {
+      return Math.min(qStep, maxUnlockedStep) as WizardStep;
+    }
+    return maxUnlockedStep;
   });
 
   useEffect(() => {
-    sessionStorage.setItem(storageKey, String(step));
-  }, [step, storageKey]);
+    localStorage.setItem(stateKey, JSON.stringify(wizardState));
+  }, [wizardState, stateKey]);
+
+  useEffect(() => {
+    if (step > maxUnlockedStep) {
+      setStep(maxUnlockedStep);
+      setNotice(`Bước K${step} chưa được mở khóa. Vui lòng xác nhận hoàn thành tuần tự từ K${maxUnlockedStep}.`);
+    }
+  }, [step, maxUnlockedStep]);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -141,13 +169,22 @@ export function ProgramGraphWizardPage() {
     (b) => subjectById.has(b.fromCourseId) && subjectById.has(b.toCourseId),
   );
 
-  const runAction = async (work: () => Promise<void>) => {
+  const runAction = async (work: () => Promise<void>, editedStep?: WizardStep) => {
     if (busy) return;
+    if (editedStep && maxUnlockedStep > editedStep && maxUnlockedStep >= 3) {
+      const ok = await dialog.confirm(
+        `Chỉnh sửa dữ liệu ở bước K${editedStep} sẽ đánh dấu cần rà soát lại từ bước K${editedStep + 1} đến K4. Tiếp tục?`,
+      );
+      if (!ok) return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
     try {
       await work();
+      if (editedStep && maxUnlockedStep > editedStep) {
+        setWizardState({ maxUnlockedStep: editedStep, staleFromStep: editedStep + 1 });
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Thao tác chưa thành công.');
     } finally {
@@ -180,7 +217,7 @@ export function ProgramGraphWizardPage() {
       });
       setExtractedCourses((prev) => prev.map((x) => (x.id === item.id ? { ...x, accepted: true } : x)));
       setNotice(`Đã thêm ${item.code} · ${item.name} vào khung chương trình.`);
-    });
+    }, 1);
   };
 
   const handleAddManualSubject = async (event: FormEvent) => {
@@ -199,7 +236,7 @@ export function ProgramGraphWizardPage() {
       setNewCode('');
       setNewName('');
       setNotice('Đã tạo môn học mới và đưa vào khung CTĐT (tự động cập nhật Master Graph).');
-    });
+    }, 1);
   };
 
   // K2: AI relation suggestions (works with OR without PDF!)
@@ -247,7 +284,7 @@ export function ProgramGraphWizardPage() {
       });
       setProposals((prev) => prev.map((p) => (p.id === prop.id ? { ...p, status: 'accepted' } : p)));
       setNotice(`Đã chấp nhận quan hệ ${relationCodes[prop.kind]}: ${codeMap.get(prop.from)} → ${codeMap.get(prop.to)}.`);
-    });
+    }, 2);
   };
 
   const handleBulkProposals = async (decision: 'accepted' | 'rejected') => {
@@ -273,7 +310,7 @@ export function ProgramGraphWizardPage() {
       setProposals((prev) => prev.map((p) => (selectedProposalIds.has(p.id) ? { ...p, status: 'accepted' } : p)));
       setSelectedProposalIds(new Set());
       setNotice(`Đã chấp nhận hàng loạt ${toAdd.length} quan hệ.`);
-    });
+    }, 2);
   };
 
   const handleAddManualRelation = async (event: FormEvent) => {
@@ -299,7 +336,7 @@ export function ProgramGraphWizardPage() {
         prerequisiteRules: version.prerequisiteRules,
       });
       setNotice(`Đã thêm quan hệ ${relationCodes[manualKind]}: ${codeMap.get(manualFrom)} → ${codeMap.get(manualTo)}.`);
-    });
+    }, 2);
   };
 
   const handleApplyRule = async (event: FormEvent) => {
@@ -326,7 +363,7 @@ export function ProgramGraphWizardPage() {
         prerequisiteRules: nextRules,
       });
       setNotice(`Đã cập nhật biểu thức ${ruleOp} cho ${codeMap.get(ruleTargetId)}.`);
-    });
+    }, 2);
   };
 
   // K3: Suggest cross-course bridges from published course graphs
@@ -366,11 +403,83 @@ export function ProgramGraphWizardPage() {
     });
   };
 
+  const handleConfirmStep = () => {
+    setError('');
+    setNotice('');
+    if (step === 1) {
+      if (subjects.length === 0) {
+        setError('Khung CTĐT cần có ít nhất 1 học phần trước khi sang bước K2.');
+        return;
+      }
+      setWizardState((prev) => ({
+        maxUnlockedStep: Math.max(prev.maxUnlockedStep, 2) as WizardStep,
+        staleFromStep: prev.staleFromStep === 2 ? null : prev.staleFromStep,
+      }));
+      setStep(2);
+      return;
+    }
+    if (step === 2) {
+      const nonCycleErrors = validation.errors.filter((e) => !e.includes('chu trình'));
+      if (nonCycleErrors.length > 0) {
+        setError(nonCycleErrors.join(' '));
+        return;
+      }
+      setWizardState((prev) => ({
+        maxUnlockedStep: Math.max(prev.maxUnlockedStep, 3) as WizardStep,
+        staleFromStep: prev.staleFromStep === 3 ? null : prev.staleFromStep,
+      }));
+      setStep(3);
+      return;
+    }
+    if (step === 3) {
+      if (validation.cyclePath.length > 0) {
+        setError('Cần xử lý hết chu trình bắt buộc (TQ/HT) trước khi sang K4.');
+        return;
+      }
+      setWizardState({ maxUnlockedStep: 4, staleFromStep: null });
+      setStep(4);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!(await dialog.confirm(`Rút lại bản gửi ${version.revision} về trạng thái Bản nháp để chỉnh sửa tiếp?`))) return;
+    await runAction(async () => {
+      await mutate({ type: 'withdraw', versionId: version.id, revision: version.revision });
+      setWizardState({ maxUnlockedStep: 1, staleFromStep: null });
+      setStep(1);
+      setNotice(`Đã rút lại ${version.revision} về Bản nháp.`);
+    });
+  };
+
   const stepsMeta = [
-    { id: 1 as WizardStep, code: 'K1', label: 'Khung CTĐT & Môn học', warn: subjects.length === 0 },
-    { id: 2 as WizardStep, code: 'K2', label: 'Quan hệ Tầng 1 & AND/OR', warn: semesterConflicts.length > 0 },
-    { id: 3 as WizardStep, code: 'K3', label: 'Ghép nối & Cầu liên môn', warn: validation.cyclePath.length > 0 },
-    { id: 4 as WizardStep, code: 'K4', label: 'Đối soát & Chuyển duyệt', warn: false },
+    {
+      id: 1 as WizardStep,
+      code: 'K1',
+      label: 'Khung CTĐT & Môn học',
+      warn: subjects.length === 0,
+      lockReason: '',
+    },
+    {
+      id: 2 as WizardStep,
+      code: 'K2',
+      label: 'Quan hệ Tầng 1 & AND/OR',
+      warn: semesterConflicts.length > 0 || (wizardState.staleFromStep != null && wizardState.staleFromStep <= 2),
+      lockReason: 'Hoàn thành xác nhận khung môn học ở bước K1 để mở khóa.',
+    },
+    {
+      id: 3 as WizardStep,
+      code: 'K3',
+      label: 'Ghép nối & Cầu liên môn',
+      warn: validation.cyclePath.length > 0 || (wizardState.staleFromStep != null && wizardState.staleFromStep <= 3),
+      lockReason: 'Xác nhận quan hệ ở bước K2 để mở khóa.',
+    },
+    {
+      id: 4 as WizardStep,
+      code: 'K4',
+      label: 'Đối soát & Chuyển duyệt',
+      warn: wizardState.staleFromStep != null && wizardState.staleFromStep <= 4,
+      lockReason: 'Xác nhận ghép nối và kiểm tra DAG ở bước K3 để mở khóa.',
+    },
   ];
 
   return (
@@ -393,19 +502,51 @@ export function ProgramGraphWizardPage() {
         </div>
       )}
 
+      {version.status === 'submitted' && (
+        <div className="proposal-card" role="status" style={{ borderColor: 'var(--primary-border)', background: 'var(--info-soft)', marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--info)', fontWeight: 600 }}>
+              <Lock size={15} /> Bản nháp đã chuyển Phòng Đào tạo xem xét — đang khóa chỉnh sửa toàn bộ K1–K4.
+            </span>
+            <button type="button" className="btn btn-outline sm" disabled={busy} onClick={() => void handleWithdraw()}>
+              <RotateCcw size={13} /> Rút lại bản gửi
+            </button>
+          </div>
+        </div>
+      )}
+
+      {version.status === 'published' && (
+        <div className="proposal-card" role="status" style={{ borderColor: 'var(--green-border)', background: 'var(--green-soft)', marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--green)', fontWeight: 600 }}>
+              <ShieldCheck size={15} /> Phiên bản đã phát hành chính thức (chỉ đọc bất biến trên toàn bộ K1–K4).
+            </span>
+            <Link className="btn btn-outline sm" to={`${base}/programs`}>Tạo / Nhân bản phiên bản nháp mới</Link>
+          </div>
+        </div>
+      )}
+
       {/* Stepper K1 -> K4 */}
       <nav className="wizard-stepper" aria-label="Các bước biên tập đồ thị chương trình">
         {stepsMeta.map((item) => {
           const active = step === item.id;
-          const done = step > item.id && !item.warn;
+          const locked = item.id > maxUnlockedStep;
+          const done = !locked && item.id < maxUnlockedStep && !item.warn;
           return (
             <button
               key={item.id}
               type="button"
-              className={`wizard-step${active ? ' active' : ''}${done ? ' done' : ''}`}
-              onClick={() => setStep(item.id)}
+              disabled={locked}
+              title={locked ? item.lockReason : item.label}
+              className={`wizard-step${active ? ' active' : ''}${done ? ' done' : ''}${locked ? ' locked' : ''}${item.warn ? ' stale' : ''}`}
+              onClick={() => {
+                if (locked) return;
+                setStep(item.id);
+              }}
             >
-              <span className="wizard-step-code">{done ? <Check size={13} /> : item.code}</span>
+              <span className="wizard-step-code">
+                {done ? <Check size={13} /> : locked ? <Lock size={12} /> : item.code}
+              </span>
               <span>{item.label}</span>
               {item.warn && <AlertTriangle size={13} color="var(--orange)" />}
             </button>
@@ -724,12 +865,27 @@ export function ProgramGraphWizardPage() {
                         <span className={`pill-badge ${bridge.status === 'approved' ? 'green' : bridge.status === 'rejected' ? 'red' : 'amber'}`}>
                           {bridge.status === 'approved' ? 'Đã duyệt' : bridge.status === 'rejected' ? 'Từ chối' : 'Chờ rà soát'}
                         </span>
-                        {editable && bridge.status === 'pending' && (
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button type="button" className="btn btn-accept sm" onClick={() => void runAction(() => mutate({ type: 'bridgeReview', bridgeId: bridge.id, status: 'approved' }))}>Chấp nhận</button>
-                            <button type="button" className="btn btn-reject sm" onClick={() => void runAction(() => mutate({ type: 'bridgeReview', bridgeId: bridge.id, status: 'rejected' }))}>Từ chối</button>
-                          </div>
-                        )}
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          {editable && bridge.status === 'pending' && (
+                            <>
+                              <button type="button" className="btn btn-accept sm" onClick={() => void runAction(() => mutate({ type: 'bridgeReview', bridgeId: bridge.id, status: 'approved' }), 3)}>Chấp nhận</button>
+                              <button type="button" className="btn btn-reject sm" onClick={() => void runAction(() => mutate({ type: 'bridgeReview', bridgeId: bridge.id, status: 'rejected' }), 3)}>Từ chối</button>
+                            </>
+                          )}
+                          {editable && bridge.status !== 'approved' && (
+                            <button
+                              type="button"
+                              className="btn btn-reject sm"
+                              aria-label="Xóa cầu nối"
+                              onClick={async () => {
+                                if (!(await dialog.confirm('Xóa cầu nối liên môn này?'))) return;
+                                await runAction(() => mutate({ type: 'bridgeDelete', bridgeId: bridge.id }), 3);
+                              }}
+                            >
+                              <Trash2 size={12} /> Xóa
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </article>
                   ))}
@@ -799,13 +955,19 @@ export function ProgramGraphWizardPage() {
         </button>
         <div style={{ display: 'flex', gap: 8 }}>
           <Link className="btn btn-outline" to={`${base}/master-graph/versions/${version.id}`}>Xem chi tiết bản nháp</Link>
-          {step < 4 && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setStep((s) => Math.min(4, s + 1) as WizardStep)}
-            >
-              Bước tiếp theo →
+          {step === 1 && (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={handleConfirmStep}>
+              {editable ? 'Xác nhận khung & sang K2 →' : 'Sang K2 →'}
+            </button>
+          )}
+          {step === 2 && (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={handleConfirmStep}>
+              {editable ? 'Xác nhận quan hệ & sang K3 →' : 'Sang K3 →'}
+            </button>
+          )}
+          {step === 3 && (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={handleConfirmStep}>
+              {editable ? 'Xác nhận ghép nối & sang K4 →' : 'Sang K4 →'}
             </button>
           )}
         </div>
