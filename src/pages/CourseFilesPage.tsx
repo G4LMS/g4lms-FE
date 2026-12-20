@@ -1,7 +1,7 @@
 import { FileText, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { api, USE_MOCK_API } from '../api/client';
+import { api } from '../api/client';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
@@ -132,9 +132,6 @@ export default function CourseFilesPage() {
             </div>
           )}
           <div className="file-upload-actions">
-            {USE_MOCK_API && (
-              <p className="muted">{isVi ? 'Chế độ mock chỉ lưu thông tin tệp; cần backend để lưu nội dung thật.' : 'Mock mode stores file metadata only; a backend is required to persist file contents.'}</p>
-            )}
             <button type="submit" className="btn btn-primary" disabled={selectedFiles.length === 0 || uploading}>
               <Upload size={14} />{uploading ? (isVi ? 'Đang tải...' : 'Uploading...') : (isVi ? `Tải lên${selectedFiles.length > 1 ? ` (${selectedFiles.length})` : ''}` : `Upload${selectedFiles.length > 1 ? ` (${selectedFiles.length})` : ''}`)}
             </button>

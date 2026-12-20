@@ -8,8 +8,6 @@ import { CourseCardShell } from '../features/courses/CourseCardShell';
 import { ProgressBar } from '../features/common/ProgressBar';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
-import { getFacultyNames } from '../../mockdata/academicService';
-import { mockUiExamples } from '../../mockdata/uiExamples';
 import type { CourseTheme, TeacherCourse } from '../types';
 
 export default function TeacherCoursesPage() {
@@ -29,8 +27,7 @@ export default function TeacherCoursesPage() {
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const facultyOptions = getFacultyNames();
-  const [faculty, setFaculty] = useState<string>(facultyOptions[0] ?? '');
+  const [faculty, setFaculty] = useState<string>('');
   const [semester, setSemester] = useState(new Date().getMonth() < 6 ? 'HK2' : 'HK1');
   const [year, setYear] = useState(new Date().getFullYear());
   const [theme, setTheme] = useState<CourseTheme>('blue');
@@ -47,7 +44,7 @@ export default function TeacherCoursesPage() {
     setCode('');
     setTitle('');
     setDescription('');
-    setFaculty(facultyOptions[0] ?? '');
+    setFaculty('');
     setSemester(new Date().getMonth() < 6 ? 'HK2' : 'HK1');
     setYear(new Date().getFullYear());
     setTheme('blue');
@@ -253,11 +250,11 @@ export default function TeacherCoursesPage() {
             </h2>
             <label>
               {isVi ? 'Mã khóa học' : 'Course code'}
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={`VD: ${mockUiExamples.teacherCourseCode}`} />
+              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={isVi ? 'Nhập mã học phần...' : 'Enter course code...'} />
             </label>
             <label>
               {isVi ? 'Tên khóa học' : 'Course title'}
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`VD: ${mockUiExamples.teacherCourseTitle}`} />
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={isVi ? 'Nhập tên khóa học...' : 'Enter course title...'} />
             </label>
             <label>
               {isVi ? 'Mô tả' : 'Description'}
@@ -265,9 +262,7 @@ export default function TeacherCoursesPage() {
             </label>
             <label>
               {isVi ? 'Khoa' : 'Faculty'}
-              <select value={faculty} onChange={(e) => setFaculty(e.target.value)}>
-                {facultyOptions.map((option) => <option key={option}>{option}</option>)}
-              </select>
+              <input value={faculty} onChange={(e) => setFaculty(e.target.value)} placeholder={isVi ? 'Nhập tên Khoa...' : 'Enter faculty...'} />
             </label>
             <label>
               {isVi ? 'Học kỳ' : 'Semester'}

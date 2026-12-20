@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ClipboardList, Clock3, FileText, Paperclip, Send, X } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { api, USE_MOCK_API } from '../api/client';
-import { getCourseGradeScheme } from '../../mockdata/academicService';
+import { api } from '../api/client';
 import { useDialog } from '../features/common/DialogProvider';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useAuth } from '../features/auth/AuthContext';
@@ -41,7 +40,8 @@ export default function CourseAssignmentsPage() {
   const [description, setDescription] = useState('');
   const [dueAt, setDueAt] = useState('');
   const [maxScore, setMaxScore] = useState('10');
-  const gradeScheme = USE_MOCK_API ? getCourseGradeScheme(courseId) : null;
+  // TODO(BE-CONTRACT): Load course assessment_rules from Core LMS when endpoint is available.
+  const gradeScheme = null as { version?: string; components: Array<{ name: string; weight: number }> } | null;
   const gradeMapKey = `g4lms.mock.assignmentGrade.${courseId}`;
   const [gradeMap, setGradeMap] = useState<Record<string, string>>(() => {
     try {

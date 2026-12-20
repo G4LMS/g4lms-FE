@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock3, Flag, RotateCcw, XCircle } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, CheckCircle2, Clock3, Flag, RotateCcw, XCircle } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useDialog } from '../features/common/DialogProvider';
@@ -40,6 +40,8 @@ function QuizSession() {
   const [actionError, setActionError] = useState('');
   const autoSubmitted = useRef(false);
   const inFlight = useRef(false);
+  // NFR05: Keep a consistent idempotency key per attempt for retry safety.
+  const submissionKeyRef = useRef<string | null>(null);
   const deadline = attempt?.expiresAt ? Date.parse(attempt.expiresAt) : null;
   const questions = attempt?.questions ?? (nodeId ? [] : (quiz?.questions ?? []));
   const unanswered = questions.filter((question) => !answers[question.id]).length;
@@ -58,7 +60,11 @@ function QuizSession() {
     inFlight.current = true;
     setBusy(true);
     setActionError('');
+    if (!submissionKeyRef.current) {
+      submissionKeyRef.current = `sub-${attempt.id}`;
+    }
     try {
+      // TODO(BE-CONTRACT): Pass submissionKeyRef.current as Idempotency-Key header once BE enforces NFR05 header.
       const submitted = await api.submitQuizAttempt(courseId, quizId, attempt.id, { answers, nodeId });
       setResult(submitted);
     } catch (reason) {
@@ -206,7 +212,7 @@ function QuizSession() {
                 </strong>
                 <p>{result.correctCount}/{result.totalQuestions} {isVi ? 'câu trả lời đúng' : 'correct answers'}</p>
                 {result.passed == null ? (
-                  <p className="pill-badge">Máy chủ chưa xác nhận trạng thái đạt ngưỡng.</p>
+                  <p className="pill-badge">Chưa đủ dữ liệu đánh giá trạng thái đạt ngưỡng.</p>
                 ) : (
                   <span className={`pill-badge ${result.passed ? 'green' : 'red'}`}>
                     {result.passed ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
@@ -214,6 +220,28 @@ function QuizSession() {
                     {result.passScorePct != null && ` · Ngưỡng ${result.passScorePct}%`}
                   </span>
                 )}
+                {(() => {
+                  // FR06 / UC-AL-05 / NFR10: Strictly > 50% wrong (nX > 0 && 2*eX > nX).
+                  const total = result.totalQuestions ?? 0;
+                  const wrong = Math.max(0, total - (result.correctCount ?? 0));
+                  const triggerRemediation = total > 0 && 2 * wrong > total;
+                  if (!triggerRemediation) return null;
+                  const wrongPct = Math.round((wrong / total) * 100);
+                  return (
+                    <div
+                      className="proposal-card"
+                      role="status"
+                      style={{ width: '100%', textAlign: 'left', borderColor: 'var(--orange-border)', background: 'var(--orange-soft)', marginTop: 10 }}
+                    >
+                      <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--orange)' }}>
+                        <AlertTriangle size={15} /> Gợi ý học bù kiến thức nền (UC-AL-05 · NFR10)
+                      </strong>
+                      <p className="muted-s" style={{ marginTop: 4 }}>
+                        Tỷ lệ câu sai của khái niệm là <strong>{wrong}/{total} ({wrongPct}% &gt; 50%)</strong>. Hệ thống đề xuất ôn tập các khái niệm tiên quyết (<code>PREREQUISITE</code>) chưa vững trước khi làm lại bài kiểm tra.
+                      </p>
+                    </div>
+                  );
+                })()}
                 <div style={{ width: '100%', display: 'grid', gap: 8, textAlign: 'left', marginTop: 8 }}>
                   {questions.map((question, idx) => {
                     const selectedId = answers[question.id];
@@ -240,6 +268,7 @@ function QuizSession() {
                         setAnswers({});
                         setFlagged(new Set());
                         autoSubmitted.current = false;
+                        submissionKeyRef.current = null;
                       }}
                     >
                       <RotateCcw size={13} /> Làm lại Quiz

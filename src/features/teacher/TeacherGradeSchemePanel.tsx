@@ -1,8 +1,6 @@
 import { AlertTriangle, CheckCircle2, Lock, Pencil, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
-import { USE_MOCK_API } from '../../api/client';
 import { useDialog } from '../common/DialogProvider';
-import { getCourseGradeScheme, saveCourseGradeScheme } from '../../../mockdata/academicService';
 import { validateGradeScheme, type GradeComponent } from '../academic/model';
 
 type Category = NonNullable<GradeComponent['category']>;
@@ -23,12 +21,9 @@ interface Props {
   isAuthorized: boolean;
 }
 
-export function TeacherGradeSchemePanel({ courseId, courseName, isAuthorized }: Props) {
+export function TeacherGradeSchemePanel({ courseName, isAuthorized }: Props) {
   const dialog = useDialog();
-  const [rows, setRows] = useState<GradeComponent[]>(() => {
-    if (!USE_MOCK_API) return [];
-    return getCourseGradeScheme(courseId)?.components ?? [];
-  });
+  const [rows, setRows] = useState<GradeComponent[]>([]);
   const [modal, setModal] = useState<{ open: boolean; editIndex: number | null }>({ open: false, editIndex: null });
   const [compName, setCompName] = useState('');
   const [compCategory, setCompCategory] = useState<Category>('assignment');
@@ -37,21 +32,7 @@ export function TeacherGradeSchemePanel({ courseId, courseName, isAuthorized }: 
   const [saveError, setSaveError] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
 
-  const linkedActivitiesMap = useMemo(() => {
-    const counts = new Map<string, number>();
-    if (!USE_MOCK_API) return counts;
-    try {
-      const assignMap = JSON.parse(localStorage.getItem(`g4lms.mock.assignmentGrade.${courseId}`) ?? '{}') as Record<string, string>;
-      const quizMap = JSON.parse(localStorage.getItem(`g4lms.mock.quizGrade.${courseId}`) ?? '{}') as Record<string, string>;
-      [...Object.values(assignMap), ...Object.values(quizMap)].forEach((label) => {
-        const baseName = label.replace(/\s*\(\d+(?:\.\d+)?%\)$/, '').trim();
-        counts.set(baseName, (counts.get(baseName) ?? 0) + 1);
-      });
-    } catch {
-      // ignore invalid JSON
-    }
-    return counts;
-  }, [courseId]);
+  const linkedActivitiesMap = useMemo(() => new Map<string, number>(), []);
 
   if (!isAuthorized) {
     return (
@@ -146,13 +127,8 @@ export function TeacherGradeSchemePanel({ courseId, courseName, isAuthorized }: 
       setSaveError(issue);
       return;
     }
-    if (!USE_MOCK_API) {
-      // TODO(BE-CONTRACT): Open assessment_rules write endpoint for teacher role in Core LMS.
-      setSaveError('Core LMS chưa mở endpoint lưu cơ cấu điểm (assessment_rules) cho vai trò Giảng viên ở chế độ HTTP.');
-      return;
-    }
-    saveCourseGradeScheme(courseId, rows);
-    setSaveMessage(`Đã lưu cơ cấu điểm cho môn ${courseName}. Danh sách thành phần điểm sẽ tự động hiện trong form tạo Bài tập & Quiz.`);
+    // TODO(BE-CONTRACT): Open assessment_rules write endpoint for teacher role in Core LMS.
+    setSaveError('Core LMS chưa mở endpoint lưu cơ cấu điểm (assessment_rules) cho vai trò Giảng viên.');
   };
 
   return (

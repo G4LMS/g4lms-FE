@@ -1,9 +1,12 @@
+import { Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useDialog } from '../common/DialogProvider';
 import { KnowledgeGraphCanvas } from '../graph/KnowledgeGraphCanvas';
 import { AcademicForm, field } from './CatalogPages';
 import {
+  dedupeProgramsByCohort,
+  dedupeVersionsByCohort,
   diffProgramVersions,
   formatConditionRule,
   relationCodes,
@@ -29,31 +32,41 @@ const statusBadgeClass: Record<ProgramVersion['status'], string> = {
 function VersionTable({ versions }: { versions: ProgramVersion[] }) {
   const { base, role, mutate } = useAcademicWorkspace();
   const dialog = useDialog();
-  if (!versions.length) return <p className="muted">Không có phiên bản phù hợp.</p>;
+  const uniqueVersions = dedupeVersionsByCohort(versions);
+  if (!uniqueVersions.length) return <p className="muted">Không có đồ thị chương trình phù hợp.</p>;
   return (
     <div className="academic-table"><table className="admin-table">
-      <thead><tr><th>Chương trình</th><th>Bản đồ</th><th>Trạng thái</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
-      <tbody>{versions.map((version) => <tr key={version.id}>
-        <td>{version.program.name} · {version.program.cohort}</td>
-        <td><code>{version.revision}</code></td>
-        <td><span className={statusBadgeClass[version.status]}>{statusLabels[version.status]}</span></td>
-        <td>{version.date}</td>
-        <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <Link className="btn btn-outline sm" to={`${base}/master-graph/versions/${version.id}`}>Xem {version.revision}</Link>
-          {role === 'faculty' && version.status === 'draft' && (
-            <button
-              type="button"
-              className="btn btn-reject sm"
-              onClick={async () => {
-                if (!(await dialog.confirm(`Xóa bản nháp ${version.program.name} (${version.revision})?`))) return;
-                await mutate({ type: 'versionDelete', versionId: version.id });
-              }}
-            >
-              Xóa nháp
-            </button>
-          )}
-        </td>
-      </tr>)}</tbody>
+      <thead><tr><th>Khung chương trình</th><th>Khóa tuyển sinh</th><th>Trạng thái</th><th>Cập nhật</th><th>Thao tác</th></tr></thead>
+      <tbody>{uniqueVersions.map((version) => {
+        const isPublished = version.status === 'published';
+        return (
+          <tr key={version.id}>
+            <td><strong>{version.program.name}</strong></td>
+            <td>Khóa {version.program.cohort}</td>
+            <td>
+              <span className={statusBadgeClass[version.status]}>
+                {isPublished ? <><Lock size={11} /> Đã phát hành · Đã khóa</> : statusLabels[version.status]}
+              </span>
+            </td>
+            <td>{version.date}</td>
+            <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <Link className="btn btn-outline sm" to={`${base}/master-graph/versions/${version.id}`}>Xem đồ thị</Link>
+              {role === 'faculty' && !isPublished && (
+                <button
+                  type="button"
+                  className="btn btn-reject sm"
+                  onClick={async () => {
+                    if (!(await dialog.confirm(`Xóa đồ thị nháp của ${version.program.name} (Khóa ${version.program.cohort})?`))) return;
+                    await mutate({ type: 'versionDelete', versionId: version.id });
+                  }}
+                >
+                  <Trash2 size={12} /> Xóa đồ thị
+                </button>
+              )}
+            </td>
+          </tr>
+        );
+      })}</tbody>
     </table></div>
   );
 }
@@ -63,13 +76,22 @@ function MasterGraphFilters() {
   const [params, setParams] = useSearchParams();
   const faculty = params.get('faculty') ?? '';
   const major = params.get('major') ?? '';
+  const year = params.get('year') ?? '';
   const programId = params.get('program') ?? '';
   const revision = params.get('revision') ?? '';
   const majors = (catalog?.majors ?? []).filter((item) => !faculty || item.faculty === faculty);
-  const programs = (catalog?.programs ?? []).filter((item) => majors.some((candidate) => candidate.id === item.majorId) &&
-    (!major || item.majorId === major));
-  const versions = (catalog?.versions ?? []).filter((item) => programs.some((candidate) => candidate.id === item.program.id) &&
-    (!programId || item.program.id === programId) && (role === 'faculty' || item.status !== 'draft'));
+  const programs = dedupeProgramsByCohort(
+    (catalog?.programs ?? []).filter((item) => majors.some((candidate) => candidate.id === item.majorId) &&
+      (!major || item.majorId === major)),
+  );
+  const years = [...new Set(programs.map((item) => item.cohort.trim()).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+  const versions = dedupeVersionsByCohort(
+    (catalog?.versions ?? []).filter((item) =>
+      programs.some((candidate) => candidate.id === item.program.id) &&
+      (!year || item.program.cohort.trim() === year) &&
+      (!programId || item.program.id === programId) &&
+      (role === 'faculty' || item.status !== 'draft')),
+  );
   function change(fieldName: string, value: string, remove: string[]) {
     const next = new URLSearchParams(params);
     remove.forEach((key) => next.delete(key));
@@ -79,32 +101,22 @@ function MasterGraphFilters() {
   }
   return <>
     <div className="academic-filters">
-      <label className="field"><span>Khoa</span><select aria-label="Khoa" value={faculty} onChange={(event) => change('faculty', event.target.value, ['major', 'program', 'revision'])}>
+      <label className="field"><span>Khoa</span><select aria-label="Khoa" value={faculty} onChange={(event) => change('faculty', event.target.value, ['major', 'year', 'program', 'revision'])}>
         <option value="">Tất cả</option>
         {[...new Set(catalog?.majors.map((item) => item.faculty))].map((item) => <option key={item}>{item}</option>)}
       </select></label>
-      <label className="field"><span>Ngành</span><select aria-label="Ngành" value={major} onChange={(event) => change('major', event.target.value, ['program', 'revision'])}>
+      <label className="field"><span>Ngành</span><select aria-label="Ngành" value={major} onChange={(event) => change('major', event.target.value, ['year', 'program', 'revision'])}>
         <option value="">Tất cả</option>
         {majors.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
-      <label className="field"><span>Chương trình</span><select aria-label="Chương trình" value={programId} onChange={(event) => change('program', event.target.value, ['revision'])}>
+      <label className="field"><span>Năm</span><select aria-label="Năm" value={year} onChange={(event) => change('year', event.target.value, ['program', 'revision'])}>
         <option value="">Tất cả</option>
-        {programs.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.version}</option>)}
-      </select></label>
-      <label className="field"><span>Phiên bản đồ thị</span><select aria-label="Phiên bản đồ thị" value={revision} onChange={(event) => change('revision', event.target.value, [])}>
-        <option value="">Tất cả</option>
-        {versions.map((item) => <option key={item.id} value={item.id}>{item.revision}</option>)}
+        {years.map((item) => <option key={item} value={item}>{item}</option>)}
       </select></label>
     </div>
-    {!catalog ? <AcademicUnavailable resource="Danh sách chương trình thuộc phạm vi" /> : (
+    {!catalog ? <AcademicUnavailable resource="Đồ thị chương trình thuộc phạm vi" /> : (
       <>
-        <h2>Chương trình thuộc phạm vi</h2>
-        {programs.filter((program) => !programId || program.id === programId).length ? (
-          <ul>{programs.filter((program) => !programId || program.id === programId).map((program) => <li key={program.id}>
-            {program.name} · Khóa {program.cohort} · {program.version}
-          </li>)}</ul>
-        ) : <p className="muted">Không có chương trình phù hợp.</p>}
-        <h2>Phiên bản đồ thị</h2>
+        <h2>Đồ thị chương trình theo khóa tuyển sinh</h2>
         <VersionTable versions={versions.filter((item) => !revision || item.id === revision)} />
       </>
     )}
@@ -112,27 +124,65 @@ function MasterGraphFilters() {
 }
 
 export function MasterGraphPage() {
-  const { base, role, catalog } = useAcademicWorkspace();
+  const { base, role, catalog, mutate } = useAcademicWorkspace();
+  const navigate = useNavigate();
   const [onlyNeedsGraph, setOnlyNeedsGraph] = useState(false);
-  const activeDraft = catalog?.versions.find((v) => v.status === 'draft' || v.status === 'returned');
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [selectedProgramId, setSelectedProgramId] = useState('');
+  const [draftNote, setDraftNote] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const uniquePrograms = dedupeProgramsByCohort(catalog?.programs ?? []);
+  const existingProgramIds = new Set(dedupeVersionsByCohort(catalog?.versions ?? []).map((v) => v.program.id));
+  const programsWithoutGraph = uniquePrograms.filter((p) => !existingProgramIds.has(p.id));
+
   const attentionSubjects = (catalog?.subjects ?? []).filter(
     (s) => s.graphStatus !== 'published' || s.needsBridgeReview,
   );
+
+  const openAddGraphModal = () => {
+    setSelectedProgramId(programsWithoutGraph[0]?.id ?? '');
+    setDraftNote('');
+    setModalError('');
+    setAddModalOpen(true);
+  };
+
+  const handleCreateGraph = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedProgramId) {
+      setModalError('Vui lòng chọn khung chương trình chưa có đồ thị.');
+      return;
+    }
+    setBusy(true);
+    setModalError('');
+    try {
+      await mutate({ type: 'draft', programId: selectedProgramId, note: draftNote.trim() });
+      setAddModalOpen(false);
+      // Open newly created graph on K1–K4 after state updates
+      const targetProgram = uniquePrograms.find((p) => p.id === selectedProgramId);
+      if (targetProgram) navigate(`${base}/programs/${targetProgram.id}`);
+    } catch (reason) {
+      setModalError(reason instanceof Error ? reason.message : 'Không thể khởi tạo đồ thị.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <main className="dashboard-section">
-      <h1>Master Graph cấp chương trình</h1>
-      <p>{role === 'admin' ? 'Xem cấu trúc, phiên bản và lịch sử phát hành của đồ thị chương trình.' : 'Duyệt từ ngành đến chương trình, bộ môn và học phần.'}</p>
+      <div className="admin-heading" style={{ marginBottom: 12 }}>
+        <div>
+          <h1>Master Graph cấp chương trình</h1>
+          <p className="muted">Xem, lọc và đối chiếu đồ thị liên môn theo từng khóa tuyển sinh (1 khóa = 1 đồ thị duy nhất).</p>
+        </div>
+        {role === 'faculty' && (
+          <button type="button" className="btn btn-primary" onClick={openAddGraphModal}>
+            <Plus size={14} /> Thêm đồ thị
+          </button>
+        )}
+      </div>
       <div className="review-toolbar" style={{ margin: '10px 0' }}>
-        {role === 'admin' && (
-          <Link className="btn btn-outline sm" to={`${base}/program-reviews`}>
-            Hàng đợi bản nháp chờ xét duyệt
-          </Link>
-        )}
-        {role === 'faculty' && activeDraft && (
-          <Link className="btn btn-primary sm" to={`${base}/wizard/${activeDraft.id}`}>
-            Mở Wizard K1–K4 ({activeDraft.revision})
-          </Link>
-        )}
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
           <input type="checkbox" checked={onlyNeedsGraph} onChange={(e) => setOnlyNeedsGraph(e.target.checked)} />
           Lọc môn chưa có đồ thị / có bản cập nhật mới ({attentionSubjects.length})
@@ -154,11 +204,49 @@ export function MasterGraphPage() {
         </section>
       )}
       <MasterGraphFilters />
-      {role === 'admin' && <>
-        <h2>Lịch sử đã phát hành</h2>
-        {catalog ? <VersionTable versions={catalog.versions.filter((item) => item.status === 'published')} />
-          : <AcademicUnavailable resource="Lịch sử phát hành chương trình" />}
-      </>}
+
+      {addModalOpen && (
+        <div className="dialog-backdrop" role="presentation" onClick={() => setAddModalOpen(false)}>
+          <form className="dialog-card admin-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateGraph}>
+            <h2 className="dialog-title">Thêm đồ thị chương trình mới</h2>
+            {programsWithoutGraph.length === 0 ? (
+              <div>
+                <p className="muted" style={{ marginBottom: 12 }}>
+                  Tất cả các khung chương trình hiện có đều đã có đồ thị riêng (quan hệ 1–1 theo khóa tuyển sinh). Hãy tạo khung cho khóa mới (VD: 2027) trước khi thêm đồ thị.
+                </p>
+                <div className="dialog-actions">
+                  <button type="button" className="btn btn-outline" onClick={() => setAddModalOpen(false)}>Đóng</button>
+                  <Link className="btn btn-primary" to={`${base}/programs`}>Đi tới Khung chương trình →</Link>
+                </div>
+              </div>
+            ) : (
+              <>
+                <label className="field">
+                  <span>Chọn khung chương trình chưa có đồ thị *</span>
+                  <select required value={selectedProgramId} onChange={(e) => setSelectedProgramId(e.target.value)}>
+                    <option value="">Chọn ngành &amp; khóa tuyển sinh</option>
+                    {programsWithoutGraph.map((p) => {
+                      const majorName = catalog?.majors.find((m) => m.id === p.majorId)?.name ?? '';
+                      return <option key={p.id} value={p.id}>{majorName} · {p.name} (Khóa {p.cohort})</option>;
+                    })}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Ghi chú khởi tạo (tùy chọn)</span>
+                  <textarea rows={2} value={draftNote} onChange={(e) => setDraftNote(e.target.value)} placeholder="VD: Khởi tạo đồ thị liên môn khóa tuyển sinh mới..." />
+                </label>
+                {modalError && <p className="form-error" role="alert">{modalError}</p>}
+                <div className="dialog-actions">
+                  <button type="button" className="btn btn-outline" onClick={() => setAddModalOpen(false)}>Hủy</button>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    {busy ? 'Đang khởi tạo...' : 'Tạo đồ thị & mở K1–K4'}
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
+        </div>
+      )}
     </main>
   );
 }
@@ -238,7 +326,7 @@ function RelationsEditor({ version, subjects, onHighlightCycle }: {
     if (check.errors.length) {
       if (check.cyclePath.length) {
         const pathText = check.cyclePath.map((id) => codeMap.get(id) ?? id).join(' → ');
-        setNotice(`Phát hiện chu trình bắt buộc (TQ/HT): ${pathText}.`);
+        setNotice(`Phát hiện chu trình tiên quyết bắt buộc (TQ): ${pathText}.`);
       } else {
         setNotice(check.errors.join(' '));
       }
@@ -343,7 +431,7 @@ function RelationsEditor({ version, subjects, onHighlightCycle }: {
 
       {cyclePath.length > 0 && (
         <div className="proposal-card" role="alert" style={{ borderColor: 'var(--red-border)', background: 'var(--red-soft)', marginTop: 10 }}>
-          <strong style={{ color: 'var(--red)' }}>Phát hiện chu trình bắt buộc (TQ/HT):</strong>
+          <strong style={{ color: 'var(--red)' }}>Phát hiện chu trình tiên quyết bắt buộc (TQ):</strong>
           <div className="cycle-chain" style={{ marginTop: 6 }}>
             {cyclePath.map((id, idx) => (
               <button key={`${id}-${idx}`} type="button" className="cycle-chip" onClick={() => onHighlightCycle(true)}>
@@ -355,12 +443,12 @@ function RelationsEditor({ version, subjects, onHighlightCycle }: {
         </div>
       )}
       <p role="status" style={{ marginTop: 8 }}>
-        {errors.length ? errors.join(' ') : 'Kiểm tra DAG: không phát hiện quan hệ trùng hoặc chu trình bắt buộc (TQ/HT).'}
+        {errors.length ? errors.join(' ') : 'Kiểm tra DAG: không phát hiện quan hệ trùng hoặc chu trình tiên quyết bắt buộc (TQ).'}
       </p>
       {notice && <p role="status">{notice}</p>}
-      <AcademicForm action="Chuyển Phòng Đào tạo xem xét" verify={() => busy ? 'Chờ lưu quan hệ trước khi gửi.' : errors[0]}
-        command={(fields) => ({ type: 'submit', versionId: version.id, revision: version.revision, note: field(fields, 'note') })}>
-        <label className="field"><span>Ghi chú gửi Phòng Đào tạo</span><textarea name="note" maxLength={1000} rows={2} /></label>
+      <AcademicForm action="Phát hành phiên bản chính thức (UC-DT-03)" verify={() => busy ? 'Chờ lưu quan hệ trước khi phát hành.' : errors[0]}
+        command={() => ({ type: 'publish', versionId: version.id, revision: version.revision, fingerprint: version.fingerprint })}>
+        <p className="muted-s">Phiên bản sau khi phát hành sẽ ở trạng thái bất biến (chỉ đọc).</p>
       </AcademicForm>
     </section>
   );
@@ -378,7 +466,7 @@ function RelationList({ subjects, relations, cycleNodeIds = [], actions }: {
     <div className="academic-table"><table className="admin-table">
       <thead><tr><th>Nguồn</th><th>Đích</th><th>Loại quan hệ</th>{actions && <th>Thao tác</th>}</tr></thead>
       <tbody>{relations.map((relation) => {
-        const inCycle = cycleSet.has(relation.from) && cycleSet.has(relation.to) && (relation.kind === 'prerequisite' || relation.kind === 'prior');
+        const inCycle = cycleSet.has(relation.from) && cycleSet.has(relation.to) && relation.kind === 'prerequisite';
         return (
           <tr key={relation.id} style={inCycle ? { background: '#fef2f2' } : undefined}>
             <td>{names.get(relation.from) ?? relation.from}</td>
@@ -392,34 +480,6 @@ function RelationList({ subjects, relations, cycleNodeIds = [], actions }: {
         );
       })}</tbody>
     </table></div>
-  );
-}
-
-function ReviewActions({ version }: { version: ProgramVersion }) {
-  const [action, setAction] = useState<'return' | 'publish' | null>(null);
-  return (
-    <section className="admin-card">
-      <h2>Xét duyệt phiên bản <code>{version.revision}</code></h2>
-      <div className="academic-filters">
-        <button type="button" className="btn btn-outline" onClick={() => setAction('return')}>Trả lại / Yêu cầu Khoa chỉnh sửa</button>
-        <button type="button" className="btn btn-primary" onClick={() => setAction('publish')}>Phát hành chính thức ({version.revision})</button>
-      </div>
-      {action === 'return' && <AcademicForm key={action} action="Gửi yêu cầu chỉnh sửa"
-        command={(fields) => ({ type: 'return', versionId: version.id, revision: version.revision, feedback: field(fields, 'feedback') })}
-        verify={(fields) => !String(fields.get('feedback') ?? '').trim() ? 'Nhập nội dung cần chỉnh sửa.' : undefined}>
-        <label className="field"><span>Lý do trả lại (Khoa sẽ thấy nguyên văn)</span><textarea name="feedback" required maxLength={2000} rows={4} /></label>
-        <button type="button" className="btn btn-outline" onClick={() => setAction(null)}>Hủy yêu cầu</button>
-      </AcademicForm>}
-      {action === 'publish' && <AcademicForm key={action} action="Xác nhận phát hành chính thức"
-        command={() => ({ type: 'publish', versionId: version.id, revision: version.revision, fingerprint: version.fingerprint })}>
-        <p>
-          Xác nhận phát hành bất biến phiên bản <strong><code>{version.revision}</code></strong> của ngành/CTĐT{' '}
-          <strong>{version.program.name}</strong> (Khóa {version.program.cohort} · {version.program.version}
-          {version.fingerprint ? ` · Fingerprint: ${version.fingerprint}` : ''}).
-        </p>
-        <button type="button" className="btn btn-outline" onClick={() => setAction(null)}>Hủy phát hành</button>
-      </AcademicForm>}
-    </section>
   );
 }
 
@@ -461,8 +521,12 @@ function VersionView({ version, catalog }: { version: ProgramVersion; catalog: A
     <main className="dashboard-section">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <Link to={`${base}/master-graph`}>← Master Graph cấp chương trình</Link>
-        {editable && (
-          <Link className="btn btn-primary sm" to={`${base}/wizard/${version.id}`}>Mở trong Wizard K1–K4</Link>
+        {editable ? (
+          <Link className="btn btn-primary sm" to={`${base}/wizard/${version.id}`}>
+            <Pencil size={13} /> Chỉnh sửa đồ thị
+          </Link>
+        ) : (
+          <span className="pill-badge green"><Lock size={12} /> Đã phát hành · Đã khóa (bất biến theo NFR09)</span>
         )}
       </div>
       <h1>{version.program.name} · <code>{version.revision}</code></h1>
@@ -556,7 +620,6 @@ function VersionView({ version, catalog }: { version: ProgramVersion; catalog: A
           )}
         </>
       )}
-      {role === 'admin' && version.status === 'submitted' && <ReviewActions version={version} />}
     </main>
   );
 }

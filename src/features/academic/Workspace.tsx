@@ -15,8 +15,6 @@ type Workspace = {
 
 const adminLinks = [
   ['program-management', 'Quản trị chương trình'],
-  ['master-graph', 'Master Graph (Chỉ đọc)'],
-  ['program-reviews', 'Hàng đợi duyệt CTĐT'],
   ['permissions', 'Phạm vi quyền Khoa'],
   ['student-records', 'Hồ sơ sinh viên'],
 ] as const;
@@ -72,7 +70,7 @@ export function AcademicNotFound() {
   return (
     <main className="dashboard-section">
       <h1>Không tìm thấy trang trong không gian này</h1>
-      <Link to={role === 'admin' ? `${base}/master-graph` : base} className="btn btn-outline">
+      <Link to={role === 'admin' ? `${base}/program-management` : base} className="btn btn-outline">
         <Network size={14} /> Quay về không gian làm việc
       </Link>
     </main>

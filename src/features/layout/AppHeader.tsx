@@ -27,14 +27,22 @@ export function AppHeader({ editMode, onEditModeChange, showEditToggle }: Props)
       <nav className="main-nav">
         {user?.role === 'admin' ? (
           <>
-            <NavLink to="/admin" end>Quản trị hệ thống</NavLink>
-            <NavLink to="/admin/users">Người dùng</NavLink>
+            <NavLink to="/admin" end>Trang chủ</NavLink>
+            <NavLink to="/admin/announcements">Thông báo</NavLink>
+            <NavLink
+              to="/admin/users"
+              className={({ isActive }) =>
+                isActive || location.pathname.startsWith('/admin/permissions') || location.pathname.startsWith('/admin/student-records')
+                  ? 'active'
+                  : undefined
+              }
+            >
+              Người dùng
+            </NavLink>
             <NavLink
               to="/admin/program-management"
               className={({ isActive }) =>
                 isActive ||
-                location.pathname.startsWith('/admin/master-graph') ||
-                location.pathname.startsWith('/admin/program-reviews') ||
                 location.pathname.startsWith('/admin/faculties') ||
                 location.pathname.startsWith('/admin/terms') ||
                 location.pathname.startsWith('/admin/sections')
@@ -42,8 +50,9 @@ export function AppHeader({ editMode, onEditModeChange, showEditToggle }: Props)
                   : undefined
               }
             >
-              Quản trị chương trình
+              Chương trình
             </NavLink>
+            <NavLink to="/admin/enrollments">Ghi danh</NavLink>
           </>
         ) : isFaculty ? (
           <>

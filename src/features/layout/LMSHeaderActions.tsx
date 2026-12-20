@@ -15,16 +15,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { useLanguage } from '../i18n/LanguageContext';
-import { api, USE_MOCK_API } from '../../api/client';
+import { api } from '../../api/client';
 import { MessagesDrawer } from './MessagesDrawer';
-import {
-  deleteMockNotification,
-  getMockConversations,
-  getMockNotifications,
-  markAllMockNotificationsRead,
-  markMockNotificationRead,
-  type AppNotification,
-} from '../../../mockdata/communicationStore';
+import type { Role } from '../../types';
+
+interface AppNotification {
+  id: string;
+  targetRoles: Role[];
+  title: string;
+  description: string;
+  time: string;
+  read: boolean;
+  targetRoute?: string;
+}
 
 type OpenMenu = 'notifications' | 'user' | null;
 
@@ -61,13 +64,6 @@ export default function LMSHeaderActions() {
   const loadHeaderCounts = useCallback(async () => {
     if (!user) return;
     setNotificationError('');
-    if (USE_MOCK_API) {
-      setNotifications(getMockNotifications(user.role));
-      const convs = getMockConversations(user.id);
-      const totalUnread = convs.reduce((sum, c) => sum + (c.unreadBy[user.id] ?? 0), 0);
-      setMsgUnreadCount(totalUnread);
-      return;
-    }
     if (isLmsRole) {
       try {
         const list = await api.getNotifications();
@@ -133,11 +129,6 @@ export default function LMSHeaderActions() {
   const markAllRead = async () => {
     if (!user) return;
     setNotificationError('');
-    if (USE_MOCK_API) {
-      markAllMockNotificationsRead(user.role);
-      setNotifications(getMockNotifications(user.role));
-      return;
-    }
     try {
       await api.markNotificationsRead();
       setNotifications((current) => current.map((item) => ({ ...item, read: true })));
@@ -147,12 +138,7 @@ export default function LMSHeaderActions() {
   };
 
   const handleClickNotif = (item: AppNotification) => {
-    if (USE_MOCK_API) {
-      markMockNotificationRead(item.id);
-      if (user) setNotifications(getMockNotifications(user.role));
-    } else {
-      setNotifications((curr) => curr.map((n) => (n.id === item.id ? { ...n, read: true } : n)));
-    }
+    setNotifications((curr) => curr.map((n) => (n.id === item.id ? { ...n, read: true } : n)));
     if (item.targetRoute) {
       setOpenMenu(null);
       nav(item.targetRoute);
@@ -160,12 +146,7 @@ export default function LMSHeaderActions() {
   };
 
   const handleDeleteNotif = (id: string) => {
-    if (USE_MOCK_API) {
-      deleteMockNotification(id);
-      if (user) setNotifications(getMockNotifications(user.role));
-    } else {
-      setNotifications((curr) => curr.filter((n) => n.id !== id));
-    }
+    setNotifications((curr) => curr.filter((n) => n.id !== id));
   };
 
   const openGrades = () => {

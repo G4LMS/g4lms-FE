@@ -1,12 +1,11 @@
 import { Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, USE_MOCK_API } from '../api/client';
+import { api } from '../api/client';
 import { useAuth } from '../features/auth/AuthContext';
 import { useAsync } from '../features/common/useAsync';
 import { useLanguage } from '../features/i18n/LanguageContext';
 import { defaultProtectedRoute } from '../features/auth/roleRoutes';
-import { mockAccounts, mockPassword } from '../../mockdata/accounts';
 
 export default function LoginPage() {
   const [identity, setIdentity] = useState('');
@@ -44,13 +43,6 @@ export default function LoginPage() {
     setError('');
     setResetMessage('Vui lòng liên hệ quản trị viên để được cấp mật khẩu tạm thời.');
   };
-
-  const quickAccounts = [
-    { roleLabel: 'Sinh viên', email: mockAccounts.student.email },
-    { roleLabel: 'Giảng viên', email: mockAccounts.teacher.email },
-    { roleLabel: 'Cán bộ Khoa', email: mockAccounts.faculty.email },
-    { roleLabel: 'Quản trị viên', email: mockAccounts.admin.email },
-  ];
 
   return (
     <div className="login-page">
@@ -126,29 +118,6 @@ export default function LoginPage() {
               Liên hệ quản trị viên
             </a>
           </p>
-
-          {USE_MOCK_API && (
-            <details className="login-mock-details">
-              <summary>Tài khoản thử nghiệm (chỉ hiện ở chế độ mock)</summary>
-              <div className="login-mock-list">
-                {quickAccounts.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    className="login-mock-chip"
-                    onClick={() => {
-                      setIdentity(acc.email);
-                      setPassword(mockPassword);
-                      setError('');
-                    }}
-                  >
-                    <strong>{acc.roleLabel}</strong>
-                    <code>{acc.email}</code>
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
         </form>
       </section>
     </div>

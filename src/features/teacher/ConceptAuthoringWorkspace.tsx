@@ -27,8 +27,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, USE_MOCK_API } from '../../api/client';
-import { getCourseGradeScheme } from '../../../mockdata/academicService';
+import { api } from '../../api/client';
 import { useDialog } from '../common/DialogProvider';
 import { SafeVideoPlayer } from '../common/SafeVideoPlayer';
 import { QuizImportPanel } from './QuizImportPanel';
@@ -223,7 +222,8 @@ export function ConceptAuthoringWorkspace({
   const [quizPassPct, setQuizPassPct] = useState(70);
   const [quizStatus, setQuizStatus] = useState<QuizStatus>('published');
   const [quizGradeComponent, setQuizGradeComponent] = useState('');
-  const gradeScheme = useMemo(() => (USE_MOCK_API && courseId ? getCourseGradeScheme(courseId) : null), [courseId]);
+  // TODO(BE-CONTRACT): Load course grade scheme from Core LMS assessment_rules endpoint.
+  const gradeScheme = null as { components: Array<{ name: string; weight: number }> } | null;
   const [quizSettingsOpen, setQuizSettingsOpen] = useState(false);
   const [openExplanationByQid, setOpenExplanationByQid] = useState<Record<string, boolean>>({});
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionDraft[]>([createEmptyQuestion(1)]);
@@ -288,14 +288,6 @@ export function ConceptAuthoringWorkspace({
       setQuizAttempts(quiz.attemptsAllowed || 3);
       setQuizPassPct(quiz.passScorePct ?? 70);
       setQuizStatus(quiz.status);
-      if (USE_MOCK_API && courseId) {
-        try {
-          const stored = JSON.parse(window.localStorage.getItem(`g4lms.mock.quizGrade.${courseId}`) ?? '{}') as Record<string, string>;
-          setQuizGradeComponent(stored[quiz.id] ?? stored[nodeData?.id ?? ''] ?? '');
-        } catch {
-          setQuizGradeComponent('');
-        }
-      }
       setQuizSettingsOpen(false);
       if (quiz.questions.length > 0) {
         const mapped = quiz.questions.map((q) => {
@@ -662,22 +654,6 @@ export function ConceptAuthoringWorkspace({
       await refreshAllAfterMutation(nodeData.id);
       setEditingQuizId(saved.id);
       setQuizStatus(saved.status);
-      if (USE_MOCK_API && courseId) {
-        try {
-          const key = `g4lms.mock.quizGrade.${courseId}`;
-          const stored = JSON.parse(window.localStorage.getItem(key) ?? '{}') as Record<string, string>;
-          if (quizGradeComponent) {
-            stored[saved.id] = quizGradeComponent;
-            stored[nodeData.id] = quizGradeComponent;
-          } else {
-            delete stored[saved.id];
-            delete stored[nodeData.id];
-          }
-          window.localStorage.setItem(key, JSON.stringify(stored));
-        } catch {
-          // ignore storage quota errors
-        }
-      }
       setActionMessage(
         targetStatus === 'published'
           ? `Đã lưu & xuất bản bài kiểm tra "${saved.title}" (${saved.questions.length} câu) cho ${nodeData.name}.`

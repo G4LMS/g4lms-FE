@@ -1,10 +1,13 @@
+import { Lock, Plus, Trash2 } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, USE_MOCK_API } from '../../api/client';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { api } from '../../api/client';
 import { useDialog } from '../common/DialogProvider';
 import { useAsync } from '../common/useAsync';
 import { KnowledgeGraphCanvas } from '../graph/KnowledgeGraphCanvas';
 import {
+  dedupeProgramsByCohort,
+  dedupeVersionsByCohort,
   statusLabels,
   type AcademicAction,
   type Major,
@@ -60,19 +63,15 @@ export function AcademicForm({ children, action, verify, command, onSuccess }: {
 
 export function FacultyOverview() {
   const { base, catalog } = useAcademicWorkspace();
-  const navigate = useNavigate();
   const { data, loading, error } = useAsync(api.getMyProfile, []);
-  const versions = catalog?.versions ?? [];
-  const returned = versions.filter((item) => item.status === 'returned');
+  const versions = dedupeVersionsByCohort(catalog?.versions ?? []);
   const reviewSubjects = (catalog?.subjects ?? []).filter((s) => s.needsBridgeReview);
   const pendingBridges = (catalog?.bridges ?? []).filter((b) => b.status === 'pending');
-  const activeDraft = versions.find((v) => v.status === 'draft') ?? versions[0];
+  const activeDraft = versions.find((v) => v.status !== 'published');
   const deptCount = (catalog?.programs ?? []).reduce((total, item) => total + item.departments.length, 0);
   const publishedSubjects = (catalog?.subjects ?? []).filter((s) => s.graphStatus === 'published').length;
   const counts = {
-    draft: versions.filter((item) => item.status === 'draft').length,
-    submitted: versions.filter((item) => item.status === 'submitted').length,
-    returned: returned.length,
+    draft: versions.filter((item) => item.status !== 'published').length,
     published: versions.filter((item) => item.status === 'published').length,
   };
 
@@ -85,19 +84,6 @@ export function FacultyOverview() {
           {error && <p role="alert" className="form-error">{error.message}</p>}
           {data && <p className="muted">{data.fullName} · {data.faculty || 'Chưa có thông tin đơn vị'}</p>}
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link className="btn btn-outline" to={`${base}/programs?create=1`}>
-            Tạo khung / Thêm môn thủ công
-          </Link>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!activeDraft}
-            onClick={() => activeDraft && navigate(`${base}/wizard/${activeDraft.id}?mode=pdf`)}
-          >
-            Khởi tạo từ PDF CTĐT (AI hỗ trợ)
-          </button>
-        </div>
       </div>
 
       {catalog && (
@@ -105,35 +91,16 @@ export function FacultyOverview() {
           <div><span>Ngành đào tạo</span><strong>{catalog.majors.filter((m) => !m.archived).length}</strong></div>
           <div><span>Bộ môn</span><strong>{deptCount}</strong></div>
           <div><span>Học phần (Đã có đồ thị)</span><strong>{catalog.subjects.length} ({publishedSubjects})</strong></div>
-          <div><span>Phiên bản CTĐT</span><strong>{catalog.programs.length}</strong></div>
+          <div><span>Khung CTĐT (Nháp / Phát hành)</span><strong>{counts.draft} / {counts.published}</strong></div>
         </section>
       )}
-      {catalog && (
-        <div className="academic-filters" style={{ marginBottom: 14 }}>
-          <span className="pill-badge">{statusLabels.draft}: {counts.draft}</span>
-          <span className="pill-badge amber">{statusLabels.submitted}: {counts.submitted}</span>
-          <span className="pill-badge red">{statusLabels.returned}: {counts.returned}</span>
-          <span className="pill-badge green">{statusLabels.published}: {counts.published}</span>
-        </div>
-      )}
 
-      {(returned.length > 0 || reviewSubjects.length > 0 || pendingBridges.length > 0) && (
+      {(reviewSubjects.length > 0 || pendingBridges.length > 0) && (
         <section className="admin-card" style={{ borderColor: 'var(--orange-border)', background: 'var(--orange-soft)', marginBottom: 16 }}>
           <h2 style={{ color: 'var(--orange)', marginBottom: 8 }}>
-            Cần xử lý ngay ({returned.length + reviewSubjects.length + pendingBridges.length})
+            Cần xử lý ngay ({reviewSubjects.length + (pendingBridges.length > 0 && activeDraft ? 1 : 0)})
           </h2>
           <div style={{ display: 'grid', gap: 10 }}>
-            {returned.map((item) => (
-              <div key={item.id} className="proposal-card" style={{ background: '#fff' }}>
-                <div className="proposal-head">
-                  <div>
-                    <strong>Bản nháp bị trả lại: {item.program.name} · <code>{item.revision}</code></strong>
-                    {item.feedback && <p className="form-error" style={{ marginTop: 4 }}>Lý do: {item.feedback}</p>}
-                  </div>
-                  <Link className="btn btn-primary sm" to={`${base}/wizard/${item.id}`}>Mở Wizard chỉnh sửa</Link>
-                </div>
-              </div>
-            ))}
             {reviewSubjects.map((sub) => (
               <div key={sub.id} className="proposal-card" style={{ background: '#fff' }}>
                 <div className="proposal-head">
@@ -150,9 +117,9 @@ export function FacultyOverview() {
                 <div className="proposal-head">
                   <div>
                     <strong>{pendingBridges.length} cầu nối liên môn đang chờ rà soát</strong>
-                    <p className="muted-s">Kiểm tra tại bước K3 của Wizard Đồ thị Chương trình.</p>
+                    <p className="muted-s">Kiểm tra tại bước K3 của đồ thị chương trình.</p>
                   </div>
-                  <Link className="btn btn-outline sm" to={`${base}/wizard/${activeDraft.id}?step=3`}>Mở K3 rà cầu nối</Link>
+                  <Link className="btn btn-outline sm" to={`${base}/wizard/${activeDraft.id}?step=3`}>Mở K3</Link>
                 </div>
               </div>
             )}
@@ -174,25 +141,35 @@ export function MajorsPage() {
   const filtered = majors.filter((major) => matches(query, major.code, major.name));
   return (
     <main className="dashboard-section">
-      <h1>Ngành đào tạo</h1>
-      <div className="academic-filters">
-        <label className="field"><span>Tìm ngành</span><input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <button type="button" className="btn btn-outline" aria-expanded={creating} onClick={() => { setEditingMajor(null); setCreating(!creating); }}>
-          {creating ? 'Đóng biểu mẫu' : 'Thêm ngành đào tạo'}
+      <div className="admin-heading" style={{ marginBottom: 12 }}>
+        <div>
+          <h1>Ngành đào tạo</h1>
+          <p className="muted">Quản lý danh mục ngành đào tạo thuộc phạm vi Khoa.</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => { setEditingMajor(null); setCreating(true); }}>
+          <Plus size={14} /> Thêm ngành đào tạo
         </button>
       </div>
+      <div className="academic-filters">
+        <label className="field"><span>Tìm ngành</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Mã ngành, tên ngành..." /></label>
+      </div>
       {(creating || editingMajor) && (
-        <section className="admin-card">
-          <h2>{editingMajor ? `Cập nhật ngành · ${editingMajor.code}` : 'Thêm ngành đào tạo mới'}</h2>
-          <AcademicForm key={editingMajor?.id ?? 'new-major'} action="Lưu ngành đào tạo"
-            onSuccess={() => { setCreating(false); setEditingMajor(null); }}
-            command={(fields) => ({
-              type: 'major', id: editingMajor?.id, code: field(fields, 'code'), name: field(fields, 'name'),
-            })}>
-            <label className="field"><span>Mã ngành</span><input name="code" required defaultValue={editingMajor?.code} placeholder="VD: KHMT" /></label>
-            <label className="field"><span>Tên ngành</span><input name="name" required defaultValue={editingMajor?.name} placeholder="VD: Khoa học Máy tính" /></label>
-          </AcademicForm>
-        </section>
+        <div className="dialog-backdrop" role="presentation" onClick={() => { setCreating(false); setEditingMajor(null); }}>
+          <div className="dialog-card admin-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h2 className="dialog-title">{editingMajor ? `Cập nhật ngành · ${editingMajor.code}` : 'Thêm ngành đào tạo mới'}</h2>
+            <AcademicForm key={editingMajor?.id ?? 'new-major'} action={editingMajor ? 'Lưu thay đổi' : 'Thêm ngành đào tạo'}
+              onSuccess={() => { setCreating(false); setEditingMajor(null); }}
+              command={(fields) => ({
+                type: 'major', id: editingMajor?.id, code: field(fields, 'code'), name: field(fields, 'name'),
+              })}>
+              <div className="form-grid-2">
+                <label className="field"><span>Mã ngành *</span><input name="code" required defaultValue={editingMajor?.code} placeholder="VD: KHMT" /></label>
+                <label className="field"><span>Tên ngành *</span><input name="name" required defaultValue={editingMajor?.name} placeholder="VD: Khoa học Máy tính" /></label>
+              </div>
+              <button type="button" className="btn btn-outline sm" onClick={() => { setCreating(false); setEditingMajor(null); }}>Hủy</button>
+            </AcademicForm>
+          </div>
+        </div>
       )}
       {actionError && <p className="form-error" role="alert" style={{ marginBottom: 8 }}>{actionError}</p>}
       {!catalog ? <AcademicUnavailable resource="Danh mục ngành" /> : filtered.length ? (
@@ -256,17 +233,101 @@ function ProgramForm({ program, onDone }: { program?: Program; onDone?: () => vo
 }
 
 export function ProgramsPage() {
-  const { base, catalog } = useAcademicWorkspace();
+  const { base, catalog, mutate } = useAcademicWorkspace();
+  const dialog = useDialog();
   const [params, setParams] = useSearchParams();
   const major = params.get('major') ?? '';
   const [cohort, setCohort] = useState('');
-  const [creating, setCreating] = useState(params.get('create') === '1');
-  const [cloning, setCloning] = useState<Program | null>(null);
-  const all = catalog?.programs ?? [];
+  const [modalOpen, setModalOpen] = useState(false);
+  const [newMajorId, setNewMajorId] = useState('');
+  const [newCohort, setNewCohort] = useState('');
+  const [newName, setNewName] = useState('');
+  const [formError, setFormError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const all = dedupeProgramsByCohort(catalog?.programs ?? []);
+  const versionsByProgram = new Map(
+    dedupeVersionsByCohort(catalog?.versions ?? []).map((v) => [v.program.id, v]),
+  );
   const programs = all.filter((program) => (!major || program.majorId === major) && (!cohort || program.cohort === cohort));
+  const activeMajors = (catalog?.majors ?? []).filter((m) => !m.archived);
+
+  const openCreateModal = () => {
+    const defaultMajor = major || activeMajors[0]?.id || '';
+    setNewMajorId(defaultMajor);
+    setNewCohort(String(new Date().getFullYear() + 1));
+    setNewName('');
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const duplicateCohort = Boolean(
+    newMajorId &&
+    newCohort.trim() &&
+    all.some((p) => p.majorId === newMajorId && p.cohort.trim() === newCohort.trim()),
+  );
+
+  const handleCreateProgram = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+    const year = newCohort.trim();
+    if (!newMajorId || !year) {
+      setFormError('Vui lòng chọn ngành và nhập năm / khóa tuyển sinh.');
+      return;
+    }
+    if (duplicateCohort) {
+      setFormError(`Ngành này đã có khung chương trình cho khóa ${year}. Mỗi năm chỉ có đúng 1 khung duy nhất.`);
+      return;
+    }
+    const majorObj = activeMajors.find((m) => m.id === newMajorId);
+    const resolvedName = newName.trim() || `${majorObj?.name ?? 'Chương trình'} (Khung ${year})`;
+    setBusy(true);
+    try {
+      await mutate({
+        type: 'program',
+        majorId: newMajorId,
+        name: resolvedName,
+        cohort: year,
+        version: `CTĐT ${year}`,
+        createDraft: true,
+      });
+      setActionMessage(`Đã tạo khung chương trình mới cho Khóa ${year}. Mở đồ thị để thực hiện tuần tự K1–K4.`);
+      setModalOpen(false);
+    } catch (reason) {
+      setFormError(reason instanceof Error ? reason.message : 'Không thể tạo khung chương trình.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteProgram = async (program: Program) => {
+    setActionError('');
+    setActionMessage('');
+    if (!(await dialog.confirm(`Xóa khung chương trình "${program.name}" (Khóa ${program.cohort})? Thao tác này sẽ xóa cả đồ thị nháp gắn với khung năm này.`))) return;
+    setBusy(true);
+    try {
+      await mutate({ type: 'programDelete', id: program.id });
+      setActionMessage(`Đã xóa khung Khóa ${program.cohort}.`);
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Không thể xóa khung chương trình.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <main className="dashboard-section">
-      <h1>Chương trình đào tạo</h1>
+      <div className="admin-heading" style={{ marginBottom: 12 }}>
+        <div>
+          <h1>Danh sách khung chương trình đào tạo</h1>
+          <p className="muted">Mỗi khóa tuyển sinh của từng ngành có đúng 1 khung chương trình đào tạo và 1 đồ thị duy nhất.</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+          <Plus size={14} /> Thêm khung chương trình
+        </button>
+      </div>
       <div className="academic-filters">
         <label className="field"><span>Ngành</span><select value={major} onChange={(event) => setParams(event.target.value ? { major: event.target.value } : {})}>
           <option value="">Tất cả ngành</option>
@@ -274,43 +335,85 @@ export function ProgramsPage() {
         </select></label>
         <label className="field"><span>Khóa tuyển sinh</span><select value={cohort} onChange={(event) => setCohort(event.target.value)}>
           <option value="">Tất cả khóa</option>
-          {[...new Set(all.map((program) => program.cohort))].map((item) => <option key={item}>{item}</option>)}
+          {[...new Set(all.map((program) => program.cohort))].map((item) => <option key={item} value={item}>Khóa {item}</option>)}
         </select></label>
-        <button type="button" className="btn btn-primary" aria-expanded={creating} onClick={() => { setCloning(null); setCreating(!creating); }}>
-          {creating ? 'Đóng biểu mẫu' : '+ Thêm chương trình'}
-        </button>
       </div>
-      {creating && <ProgramForm onDone={() => setCreating(false)} />}
-      {cloning && (
-        <section className="admin-card">
-          <h2>Nhân bản (Clone) từ {cloning.name} ({cloning.version})</h2>
-          <AcademicForm key={cloning.id} action="Tạo bản nhân bản" onSuccess={() => setCloning(null)} command={(fields) => ({
-            type: 'programClone',
-            sourceProgramId: cloning.id,
-            cohort: field(fields, 'cohort'),
-            version: field(fields, 'version'),
-            name: field(fields, 'name'),
-          })}>
-            <label className="field"><span>Tên chương trình mới</span><input name="name" defaultValue={cloning.name} /></label>
-            <label className="field"><span>Khóa tuyển sinh mới</span><input name="cohort" required placeholder="VD: 2027" /></label>
-            <label className="field"><span>Phiên bản mới</span><input name="version" required placeholder="VD: CTĐT 2027.1" /></label>
-          </AcademicForm>
-        </section>
-      )}
+      {actionError && <p className="form-error" role="alert" style={{ marginBottom: 10 }}>{actionError}</p>}
+      {actionMessage && <p className="admin-success" role="status" style={{ marginBottom: 10 }}>{actionMessage}</p>}
       {!catalog ? <AcademicUnavailable resource="Khung chương trình" /> : programs.length ? (
         <div className="academic-table"><table className="admin-table"><thead><tr>
-          <th>Chương trình</th><th>Ngành</th><th>Khóa</th><th>Phiên bản</th><th>Bộ môn</th><th>Thao tác</th>
-        </tr></thead><tbody>{programs.map((program) => (
-          <tr key={program.id}><td><Link to={`${base}/programs/${program.id}`}>{program.name}</Link></td>
-            <td>{catalog.majors.find((item) => item.id === program.majorId)?.name}</td>
-            <td>{program.cohort}</td><td><code>{program.version}</code></td><td>{program.departments.length}</td>
-            <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <Link className="btn btn-outline sm" to={`${base}/programs/${program.id}`}>Quản lý môn &amp; bộ môn</Link>
-              <button type="button" className="btn btn-outline sm" onClick={() => { setCreating(false); setCloning(program); }}>Nhân bản</button>
-            </td>
-          </tr>
-        ))}</tbody></table></div>
-      ) : <p className="muted">Chưa có chương trình phù hợp.</p>}
+          <th>Khung chương trình</th><th>Ngành</th><th>Khóa tuyển sinh</th><th>Bộ môn</th><th>Trạng thái đồ thị</th><th>Thao tác</th>
+        </tr></thead><tbody>{programs.map((program) => {
+          const graphVer = versionsByProgram.get(program.id);
+          const isPublished = graphVer?.status === 'published';
+          return (
+            <tr key={program.id}>
+              <td><Link to={`${base}/programs/${program.id}`}><strong>{program.name}</strong></Link></td>
+              <td>{catalog.majors.find((item) => item.id === program.majorId)?.name}</td>
+              <td>Khóa {program.cohort}</td>
+              <td>{program.departments.length}</td>
+              <td>
+                <span className={`pill-badge ${isPublished ? 'green' : ''}`}>
+                  {isPublished ? <><Lock size={11} /> Đã phát hành · Đã khóa</> : graphVer ? statusLabels[graphVer.status] : 'Chưa có đồ thị'}
+                </span>
+              </td>
+              <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {graphVer && (
+                  isPublished ? (
+                    <Link className="btn btn-outline sm" to={`${base}/master-graph/versions/${graphVer.id}`}>Xem đồ thị</Link>
+                  ) : (
+                    <Link className="btn btn-primary sm" to={`${base}/wizard/${graphVer.id}`}>Mở đồ thị cần chỉnh sửa</Link>
+                  )
+                )}
+                <Link className="btn btn-outline sm" to={`${base}/programs/${program.id}`}>Quản lý môn &amp; bộ môn</Link>
+                {!isPublished && (
+                  <button type="button" className="btn btn-reject sm" disabled={busy} onClick={() => void handleDeleteProgram(program)}>
+                    <Trash2 size={12} /> Xóa khung
+                  </button>
+                )}
+              </td>
+            </tr>
+          );
+        })}</tbody></table></div>
+      ) : <p className="muted">Chưa có khung chương trình phù hợp.</p>}
+
+      {modalOpen && (
+        <div className="dialog-backdrop" role="presentation" onClick={() => setModalOpen(false)}>
+          <form className="dialog-card admin-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} onSubmit={handleCreateProgram}>
+            <h2 className="dialog-title">Tạo khung chương trình mới</h2>
+            <div className="form-grid-2">
+              <label className="field">
+                <span>Ngành đào tạo *</span>
+                <select required value={newMajorId} onChange={(e) => setNewMajorId(e.target.value)}>
+                  <option value="">Chọn ngành</option>
+                  {activeMajors.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>Năm / Khóa tuyển sinh *</span>
+                <input required value={newCohort} onChange={(e) => setNewCohort(e.target.value)} placeholder="VD: 2027" />
+              </label>
+            </div>
+            {duplicateCohort && (
+              <p className="form-error" role="alert">
+                Ngành này đã có khung chương trình cho khóa {newCohort.trim()}. Mỗi năm chỉ có đúng 1 khung duy nhất.
+              </p>
+            )}
+            <label className="field">
+              <span>Tên mô tả ngắn (tùy chọn)</span>
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="VD: Khoa học Máy tính (Khung 2027)" />
+            </label>
+            <p className="muted-s">Khung mới sẽ được khởi tạo ở trạng thái Nháp để thực hiện tuần tự các bước K1–K4.</p>
+            {formError && <p className="form-error" role="alert">{formError}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="btn btn-outline" onClick={() => setModalOpen(false)}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={busy || duplicateCohort}>
+                {busy ? 'Đang tạo...' : 'Tạo khung chương trình mới'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </main>
   );
 }
@@ -345,42 +448,42 @@ export function ProgramDetailsPage() {
 
   return (
     <main className="dashboard-section">
-      <Link to={`${base}/programs`}>← Chương trình đào tạo</Link>
+      <Link to={`${base}/programs`}>← Danh sách khung chương trình đào tạo</Link>
       <h1>{program.name}</h1>
-      <p className="muted">Khóa {program.cohort} · <code>{program.version}</code></p>
+      <p className="muted">Khóa {program.cohort}</p>
       <div className="academic-filters" style={{ marginTop: 10 }}>
         <button type="button" className="btn btn-outline" aria-expanded={editing} onClick={() => setEditing(!editing)}>Sửa thông tin khung</button>
         <button type="button" className="btn btn-outline" onClick={() => setCreatingDept(!creatingDept)}>+ Thêm bộ môn</button>
         <button type="button" className="btn btn-outline" onClick={() => { setCreatingSubject(false); setAddingExisting(!addingExisting); }}>+ Thêm môn từ Catalog</button>
         <button type="button" className="btn btn-primary" onClick={() => { setAddingExisting(false); setCreatingSubject(!creatingSubject); }}>+ Tạo môn mới &amp; thêm vào khung</button>
-        <Link to={`${base}/master-graph?program=${program.id}`} className="btn btn-outline">Xem Master Graph</Link>
       </div>
 
       {editing && <ProgramForm key={program.id} program={program} onDone={() => setEditing(false)} />}
 
-      {versions.length > 0 && (
-        <section className="admin-card" style={{ marginBottom: 14 }}>
-          <h2 style={{ marginBottom: 8 }}>Phiên bản &amp; Trạng thái bản nháp đồ thị ({versions.length})</h2>
-          <div style={{ display: 'grid', gap: 8 }}>
-            {versions.map((v) => (
-              <div key={v.id} className="proposal-card">
-                <div className="proposal-head">
-                  <div>
-                    <strong><code>{v.revision}</code></strong> · <span className="muted-s">Cập nhật: {v.date}</span>
-                    {v.feedback && <p className="form-error" style={{ marginTop: 4 }}>Lý do trả lại: {v.feedback}</p>}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className={`pill-badge ${v.status === 'published' ? 'green' : v.status === 'returned' ? 'red' : v.status === 'submitted' ? 'amber' : ''}`}>
-                      {statusLabels[v.status]}
-                    </span>
-                    <Link className="btn btn-primary sm" to={`${base}/wizard/${v.id}`}>Mở Wizard K1–K4</Link>
-                  </div>
-                </div>
+      {versions.length > 0 && (() => {
+        const v = dedupeVersionsByCohort(versions)[0];
+        if (!v) return null;
+        return (
+          <section className="admin-card" style={{ marginBottom: 14 }}>
+            <div className="proposal-head">
+              <div>
+                <h2 style={{ margin: 0 }}>Đồ thị chương trình · Khóa {program.cohort}</h2>
+                <span className="muted-s">Cập nhật: {v.date}</span>
               </div>
-            ))}
-          </div>
-        </section>
-      )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className={`pill-badge ${v.status === 'published' ? 'green' : ''}`}>
+                  {statusLabels[v.status]}
+                </span>
+                {v.status === 'published' ? (
+                  <Link className="btn btn-outline sm" to={`${base}/master-graph/versions/${v.id}`}>Xem đồ thị</Link>
+                ) : (
+                  <Link className="btn btn-primary sm" to={`${base}/wizard/${v.id}`}>Mở đồ thị cần chỉnh sửa</Link>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {creatingDept && (
         <section className="admin-card">
@@ -582,11 +685,19 @@ export function SubjectsPage() {
 
   return (
     <main className="dashboard-section">
-      <h1>Danh mục Học phần (Course Catalog động)</h1>
+      <div className="admin-heading" style={{ marginBottom: 12 }}>
+        <div>
+          <h1>Danh mục học phần</h1>
+          <p className="muted">Quản lý danh mục học phần thuộc phạm vi Khoa.</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => { setEditing(null); setCreating(true); }}>
+          <Plus size={14} /> Thêm học phần
+        </button>
+      </div>
       <div className="academic-filters">
-        <label className="field"><span>Chương trình lọc</span><select value={programId} onChange={(event) => setParams({ program: event.target.value })}>
-          <option value="">Tất cả học phần Catalog</option>
-          {catalog?.programs.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.version}</option>)}
+        <label className="field"><span>Khung chương trình lọc</span><select value={programId} onChange={(event) => setParams({ program: event.target.value })}>
+          <option value="">Tất cả học phần</option>
+          {dedupeProgramsByCohort(catalog?.programs ?? []).map((item) => <option key={item.id} value={item.id}>{item.name} · Khóa {item.cohort}</option>)}
         </select></label>
         <label className="field"><span>Tìm học phần</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Mã môn, tên môn..." /></label>
         <label className="field"><span>Trạng thái đồ thị</span><select value={graphFilter} onChange={(e) => setGraphFilter(e.target.value as typeof graphFilter)}>
@@ -595,44 +706,50 @@ export function SubjectsPage() {
           <option value="draft">Đang nháp</option>
           <option value="none">Chưa có đồ thị</option>
         </select></label>
-        <button type="button" className="btn btn-primary" onClick={() => { setEditing(null); setCreating(!creating); }}>+ Tạo môn học mới</button>
         <button type="button" className="btn btn-outline" onClick={() => setImporting(!importing)}>Import CSV/JSON</button>
         <button type="button" className="btn btn-outline" onClick={exportCsv}>Export CSV</button>
         {program && <button type="button" className="btn btn-outline" onClick={() => setReorganizing(!reorganizing)}>Chuyển bộ môn</button>}
       </div>
 
       {(creating || editing) && (
-        <section className="admin-card">
-          <h2>{editing ? `Cập nhật học phần · ${editing.code}` : 'Tạo học phần mới trong Catalog'}</h2>
-          <AcademicForm key={editing?.id ?? 'new-subject'} action="Lưu học phần" onSuccess={() => { setCreating(false); setEditing(null); }} command={(fields) => ({
-            type: 'subject',
-            id: editing?.id,
-            code: field(fields, 'code'),
-            name: field(fields, 'name'),
-            credits: Number(field(fields, 'credits')) || 3,
-            courseType: (field(fields, 'courseType') as 'required' | 'elective') || 'required',
-            knowledgeBlock: field(fields, 'knowledgeBlock'),
-            description: field(fields, 'description'),
-            addToProgramId: !editing && program ? (field(fields, 'attachProgram') === 'yes' ? program.id : undefined) : undefined,
-            departmentId: program?.departments[0]?.id,
-          })}>
-            <label className="field"><span>Mã học phần *</span><input name="code" required defaultValue={editing?.code} placeholder="VD: CO4999" /></label>
-            <label className="field"><span>Tên học phần *</span><input name="name" required defaultValue={editing?.name} placeholder="VD: Hệ thống thông minh" /></label>
-            <label className="field"><span>Số tín chỉ</span><input name="credits" type="number" min={1} max={15} required defaultValue={editing?.credits ?? 3} /></label>
-            <label className="field"><span>Loại môn</span><select name="courseType" defaultValue={editing?.courseType ?? 'required'}>
-              <option value="required">Bắt buộc</option>
-              <option value="elective">Tự chọn</option>
-            </select></label>
-            <label className="field"><span>Khối kiến thức</span><input name="knowledgeBlock" defaultValue={editing?.knowledgeBlock} placeholder="VD: Chuyên ngành" /></label>
-            <label className="field"><span>Mô tả ngắn</span><textarea name="description" rows={2} defaultValue={editing?.description} /></label>
-            {!editing && program && (
-              <label className="field"><span>Gắn luôn vào {program.name}?</span><select name="attachProgram" defaultValue="yes">
-                <option value="yes">Có, gắn vào bộ môn đầu tiên của khung</option>
-                <option value="no">Chỉ lưu vào Catalog gốc</option>
-              </select></label>
-            )}
-          </AcademicForm>
-        </section>
+        <div className="dialog-backdrop" role="presentation" onClick={() => { setCreating(false); setEditing(null); }}>
+          <div className="dialog-card admin-modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h2 className="dialog-title">{editing ? `Cập nhật học phần · ${editing.code}` : 'Thêm học phần mới'}</h2>
+            <AcademicForm key={editing?.id ?? 'new-subject'} action={editing ? 'Lưu thay đổi' : 'Thêm học phần'} onSuccess={() => { setCreating(false); setEditing(null); }} command={(fields) => ({
+              type: 'subject',
+              id: editing?.id,
+              code: field(fields, 'code'),
+              name: field(fields, 'name'),
+              credits: Number(field(fields, 'credits')) || 3,
+              courseType: (field(fields, 'courseType') as 'required' | 'elective') || 'required',
+              knowledgeBlock: field(fields, 'knowledgeBlock'),
+              description: field(fields, 'description'),
+              addToProgramId: !editing && program ? (field(fields, 'attachProgram') === 'yes' ? program.id : undefined) : undefined,
+              departmentId: program?.departments[0]?.id,
+            })}>
+              <div className="form-grid-2">
+                <label className="field"><span>Mã học phần *</span><input name="code" required defaultValue={editing?.code} placeholder="VD: CO4999" /></label>
+                <label className="field"><span>Số tín chỉ *</span><input name="credits" type="number" min={1} max={15} required defaultValue={editing?.credits ?? 3} /></label>
+              </div>
+              <label className="field"><span>Tên học phần *</span><input name="name" required defaultValue={editing?.name} placeholder="VD: Hệ thống thông minh" /></label>
+              <div className="form-grid-2">
+                <label className="field"><span>Loại môn</span><select name="courseType" defaultValue={editing?.courseType ?? 'required'}>
+                  <option value="required">Bắt buộc</option>
+                  <option value="elective">Tự chọn</option>
+                </select></label>
+                <label className="field"><span>Khối kiến thức</span><input name="knowledgeBlock" defaultValue={editing?.knowledgeBlock} placeholder="VD: Chuyên ngành" /></label>
+              </div>
+              <label className="field"><span>Mô tả ngắn</span><textarea name="description" rows={2} defaultValue={editing?.description} /></label>
+              {!editing && program && (
+                <label className="field"><span>Gắn luôn vào {program.name}?</span><select name="attachProgram" defaultValue="yes">
+                  <option value="yes">Có, gắn vào bộ môn đầu tiên của khung</option>
+                  <option value="no">Chỉ lưu vào Danh mục học phần</option>
+                </select></label>
+              )}
+              <button type="button" className="btn btn-outline sm" onClick={() => { setCreating(false); setEditing(null); }}>Hủy</button>
+            </AcademicForm>
+          </div>
+        </div>
       )}
 
       {importing && (
@@ -735,7 +852,7 @@ export function SubjectDetailsPage() {
   const { data, error, loading } = useAsync(() => courseId ? api.getKnowledgeGraph(courseId) : Promise.resolve(null), [courseId]);
   if (!catalog) return <main className="dashboard-section"><h1>Chi tiết học phần</h1><AcademicUnavailable resource="Bản phát hành đồ thị học phần" /></main>;
   if (!subject) return <AcademicNotFound />;
-  const graph = USE_MOCK_API ? (subject.publishedGraph ?? data) : data;
+  const graph = data;
 
   return (
     <main className="dashboard-section">

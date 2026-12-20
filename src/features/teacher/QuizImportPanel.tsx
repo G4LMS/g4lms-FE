@@ -12,7 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
-import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_TXT } from '../../../mockdata/microLearningFixtures';
+const CSV_TEMPLATE_HEADER = 'question,option_a,option_b,option_c,option_d,correct,explanation,bloom_level,points\n';
 import { useDialog } from '../common/DialogProvider';
 import {
   downloadQuizCsvTemplate,
@@ -104,34 +104,8 @@ export function QuizImportPanel({ existingCount, onApply }: Props) {
   return (
     <section style={{ display: 'grid', gap: 14 }}>
       <div className="review-toolbar">
-        <button type="button" className="btn btn-outline sm" onClick={() => downloadQuizCsvTemplate(SAMPLE_IMPORT_CSV)}>
-          <Download size={13} /> Tải file mẫu CSV
-        </button>
-        <button
-          type="button"
-          className="btn btn-outline sm"
-          onClick={() => {
-            const res = parseCsvStringToQuiz(SAMPLE_IMPORT_CSV);
-            setFileName('sample-dsa-quiz.csv');
-            setQuestions(res.questions);
-            setWarnings(res.warnings);
-            setError('');
-          }}
-        >
-          <Sparkles size={13} /> Dùng dữ liệu mẫu CSV (DSA)
-        </button>
-        <button
-          type="button"
-          className="btn btn-outline sm"
-          onClick={() => {
-            const res = parseTextQuiz(SAMPLE_IMPORT_TXT);
-            setFileName('sample-mmt-quiz.txt');
-            setQuestions(res.questions);
-            setWarnings(res.warnings);
-            setError('');
-          }}
-        >
-          <Sparkles size={13} /> Dùng mẫu Word/Text (MMT)
+        <button type="button" className="btn btn-outline sm" onClick={() => downloadQuizCsvTemplate(CSV_TEMPLATE_HEADER)}>
+          <Download size={13} /> Tải tệp mẫu CSV
         </button>
         <button type="button" className="btn btn-outline sm" onClick={() => setShowGuide((v) => !v)}>
           <HelpCircle size={13} /> Hướng dẫn định dạng

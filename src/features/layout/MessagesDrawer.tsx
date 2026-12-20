@@ -1,19 +1,34 @@
-import { MessageSquare, Plus, Search, Send, X } from 'lucide-react';
+import { MessageSquare, Search, Send, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { api, USE_MOCK_API } from '../../api/client';
+import { api } from '../../api/client';
 import { useAuth } from '../auth/AuthContext';
 import type { Role } from '../../types';
-import {
-  getMockConversations,
-  getMockMessages,
-  getMockRecipients,
-  markMockConversationRead,
-  sendMockMessage,
-  startOrGetMockConversation,
-  type DirectConversation,
-  type DirectMessage,
-  type DirectRecipient,
-} from '../../../mockdata/communicationStore';
+
+interface DirectRecipient {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+interface DirectMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: Role;
+  body: string;
+  createdAt: string;
+}
+
+interface DirectConversation {
+  id: string;
+  participantIds: string[];
+  participants: DirectRecipient[];
+  lastMessage: string;
+  lastAt: string;
+  unreadBy: Record<string, number>;
+}
 
 const ROLE_BADGE_LABEL: Record<Role, string> = {
   student: 'Sinh viên',
@@ -35,19 +50,12 @@ export function MessagesDrawer({ open, onClose, onUnreadChanged }: Props) {
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
-  const [pickingRecipient, setPickingRecipient] = useState(false);
   const [httpError, setHttpError] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const loadData = useCallback(async () => {
     if (!user) return;
     setHttpError('');
-    if (USE_MOCK_API) {
-      const list = getMockConversations(user.id);
-      setConvs(list);
-      setActiveConvId((prev) => (prev && list.some((c) => c.id === prev) ? prev : list[0]?.id ?? ''));
-      return;
-    }
     // TODO(BE-CONTRACT): Verify /conversations support for faculty & admin roles in Core LMS.
     try {
       const apiConvs = await api.getConversations();
@@ -76,13 +84,6 @@ export function MessagesDrawer({ open, onClose, onUnreadChanged }: Props) {
   useEffect(() => {
     if (!open || !activeConvId || !user) {
       setMessages([]);
-      return;
-    }
-    if (USE_MOCK_API) {
-      markMockConversationRead(activeConvId, user.id);
-      setMessages(getMockMessages(activeConvId));
-      setConvs(getMockConversations(user.id));
-      onUnreadChanged?.();
       return;
     }
     void api.getConversationMessages(activeConvId).then((items) => {
@@ -117,7 +118,6 @@ export function MessagesDrawer({ open, onClose, onUnreadChanged }: Props) {
 
   if (!open || !user) return null;
 
-  const recipients = USE_MOCK_API ? getMockRecipients(user.id) : [];
   const filteredConvs = convs.filter((c) => {
     const other = c.participants.find((p) => p.id !== user.id) ?? c.participants[0];
     return `${other?.name ?? ''} ${c.lastMessage}`.toLowerCase().includes(query.trim().toLowerCase());
@@ -129,13 +129,6 @@ export function MessagesDrawer({ open, onClose, onUnreadChanged }: Props) {
     const text = draft.trim();
     if (!text || !activeConvId) return;
     setDraft('');
-    if (USE_MOCK_API) {
-      sendMockMessage(user, activeConvId, text);
-      setMessages(getMockMessages(activeConvId));
-      setConvs(getMockConversations(user.id));
-      onUnreadChanged?.();
-      return;
-    }
     try {
       const sent = await api.sendMessage(activeConvId, text);
       setMessages((prev) => [
@@ -162,13 +155,6 @@ export function MessagesDrawer({ open, onClose, onUnreadChanged }: Props) {
     }
   };
 
-  const startNewConv = (recipient: DirectRecipient) => {
-    const conv = startOrGetMockConversation(user, recipient);
-    setConvs(getMockConversations(user.id));
-    setActiveConvId(conv.id);
-    setPickingRecipient(false);
-  };
-
   return (
     <div className="msg-drawer-backdrop" role="presentation" onClick={onClose}>
       <aside
@@ -184,11 +170,6 @@ export function MessagesDrawer({ open, onClose, onUnreadChanged }: Props) {
             <strong>Tin nhắn 1–1</strong>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
-            {USE_MOCK_API && (
-              <button type="button" className="btn btn-outline sm" onClick={() => setPickingRecipient((v) => !v)}>
-                <Plus size={13} /> Tin nhắn mới
-              </button>
-            )}
             <button type="button" className="btn btn-outline sm" onClick={onClose} aria-label="Đóng hộp thoại tin nhắn">
               <X size={14} />
             </button>
@@ -196,19 +177,6 @@ export function MessagesDrawer({ open, onClose, onUnreadChanged }: Props) {
         </header>
 
         {httpError && <p className="form-error" style={{ margin: '8px 14px 0' }}>{httpError}</p>}
-
-        {pickingRecipient && (
-          <div className="msg-recipient-picker">
-            <span className="muted-s">Chọn người nhận:</span>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-              {recipients.map((r) => (
-                <button key={r.id} type="button" className="btn btn-outline sm" onClick={() => startNewConv(r)}>
-                  {r.name} · <span className="muted-xs">{ROLE_BADGE_LABEL[r.role]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         <div className="msg-drawer-body">
           <div className="msg-conv-list">

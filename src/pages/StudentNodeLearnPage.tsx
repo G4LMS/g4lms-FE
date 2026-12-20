@@ -12,14 +12,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, ApiError, USE_MOCK_API } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { useAsync } from '../features/common/useAsync';
 import { SafeVideoPlayer } from '../features/common/SafeVideoPlayer';
 import { useLanguage } from '../features/i18n/LanguageContext';
 import { AppHeader } from '../features/layout/AppHeader';
 import { CourseIndexSidebar } from '../features/courses/CourseIndexSidebar';
 import { canOpenStep, stepState } from '../features/graph/studentLearningPath';
-import { isLessonCompletedMock, markLessonCompletedMock } from '../../mockdata/microLearningFixtures';
 import type { Quiz } from '../types';
 
 type LearnTab = 'video' | 'content' | 'exercises';
@@ -72,9 +71,6 @@ function StudentLesson() {
   const isVi = language === 'vi';
   const [tab, setTab] = useState<LearnTab>('content');
   const [readProgress, setReadProgress] = useState(0);
-  const [markedDoneMock, setMarkedDoneMock] = useState(() =>
-    USE_MOCK_API ? isLessonCompletedMock(courseId, decodedNodeId) : false,
-  );
   const [completionNotice, setCompletionNotice] = useState('');
 
   useEffect(() => {
@@ -221,7 +217,7 @@ function StudentLesson() {
   const nodeDesc = nodeModel?.node.description || '';
   const nodeOutcome = typeof props.outcome === 'string' ? props.outcome : undefined;
   const sourceCitation = evidenceList[0]?.slide_id ?? evidenceList[0]?.slideId ?? nodeModel?.explainNodes[0]?.name;
-  const isMastered = state === 'mastered' || (USE_MOCK_API && markedDoneMock);
+  const isMastered = state === 'mastered';
   const accessError = detailError ?? pathError ?? graphError;
   const pathIndex = path?.steps.findIndex((item) => item.nodeId === decodedNodeId) ?? -1;
   const nextStep = pathIndex >= 0 ? path?.steps.slice(pathIndex + 1).find((item) => {
@@ -237,20 +233,8 @@ function StudentLesson() {
     (nodeModel?.explainNodes.length ?? 0) > 0;
 
   const handleMarkCompleted = () => {
-    if (USE_MOCK_API) {
-      markLessonCompletedMock(courseId, decodedNodeId);
-      setMarkedDoneMock(true);
-      const unlockedNames = (nodeModel?.nextNodes ?? []).map((n) => n.name).join(', ');
-      setCompletionNotice(
-        unlockedNames
-          ? `Đã ghi nhận hoàn thành bài học (mock). Các khái niệm phụ thuộc tiếp theo: ${unlockedNames}.`
-          : 'Đã ghi nhận hoàn thành bài học trong phiên mock.',
-      );
-      setRetry((v) => v + 1);
-      return;
-    }
-    // TODO(BE-CONTRACT): Replace with Core LMS lesson-completion endpoint (FR05.3) when available.
-    setCompletionNotice('Core LMS chưa cung cấp endpoint đánh dấu hoàn tất bài không có Quiz (S1).');
+    // TODO(BE-CONTRACT): Replace with Core LMS lesson-completion endpoint (UC-AL-03 3a) when available.
+    setCompletionNotice('Core LMS chưa cung cấp endpoint đánh dấu hoàn tất bài không có Quiz.');
   };
 
   return (

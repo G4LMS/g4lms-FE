@@ -61,16 +61,14 @@ export type WorkflowNotification = {
 
 export const relationLabels = {
   prerequisite: 'Tiên quyết (TQ)',
-  prior: 'Học trước (HT)',
   corequisite: 'Song hành (SH)',
   supporting: 'Khuyến nghị (KN)',
 } as const;
 
 export type RelationKind = keyof typeof relationLabels;
 
-export const relationCodes: Record<RelationKind, 'TQ' | 'HT' | 'SH' | 'KN'> = {
+export const relationCodes: Record<RelationKind, 'TQ' | 'SH' | 'KN'> = {
   prerequisite: 'TQ',
-  prior: 'HT',
   corequisite: 'SH',
   supporting: 'KN',
 };
@@ -146,8 +144,9 @@ export type AcademicAction =
   | { type: 'major'; id?: string; code: string; name: string; faculty?: string }
   | { type: 'majorArchive'; id: string; archived: boolean }
   | { type: 'majorDelete'; id: string }
-  | { type: 'program'; id?: string; majorId: string; name: string; cohort: string; version: string }
+  | { type: 'program'; id?: string; majorId: string; name: string; cohort: string; version: string; createDraft?: boolean }
   | { type: 'programClone'; sourceProgramId: string; cohort: string; version: string; name?: string }
+  | { type: 'programDelete'; id: string }
   | { type: 'department'; programId: string; id?: string; name: string }
   | { type: 'departmentDelete'; programId: string; departmentId: string }
   | {
@@ -222,7 +221,7 @@ export function findSemesterConflicts(
   if (!plannedSemesters) return [];
   const conflicts: SemesterConflict[] = [];
   for (const rel of relations) {
-    if (rel.kind !== 'prerequisite' && rel.kind !== 'prior') continue;
+    if (rel.kind !== 'prerequisite') continue;
     const fromSem = plannedSemesters[rel.from];
     const toSem = plannedSemesters[rel.to];
     if (typeof fromSem === 'number' && typeof toSem === 'number' && fromSem >= toSem) {
@@ -242,7 +241,30 @@ export function findSemesterConflicts(
   return conflicts;
 }
 
-// TODO(BE-CONTRACT): Replace localStorage mock adapter once Core LMS implements FR09.1–FR10.3 & FR11.1.
+// TODO(BE-CONTRACT): Replace localStorage mock adapter once Core LMS implements FR02 / UC-DT-01..03.
+// TODO(BE-CONTRACT): Enforce unique (majorId, cohort) constraint on Core LMS backend so each cohort has exactly 1 program & 1 graph.
+export function dedupeProgramsByCohort(programs: Program[]): Program[] {
+  const seen = new Set<string>();
+  return programs.filter((program) => {
+    const key = `${program.majorId}::${program.cohort.trim()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function dedupeVersionsByCohort(versions: ProgramVersion[]): ProgramVersion[] {
+  const byCohort = new Map<string, ProgramVersion>();
+  for (const v of versions) {
+    const key = `${v.program.majorId}::${v.program.cohort.trim()}`;
+    const current = byCohort.get(key);
+    if (!current || (current.status !== 'published' && v.status === 'published')) {
+      byCohort.set(key, v);
+    }
+  }
+  return [...byCohort.values()];
+}
+
 export interface AcademicProgramRepository {
   getCatalog(user: User): Promise<AcademicCatalog> | AcademicCatalog;
   mutate(user: User, action: AcademicAction): Promise<AcademicCatalog> | AcademicCatalog;
@@ -269,7 +291,7 @@ export function validateRelationsDetailed(subjectIds: string[], relations: Relat
     const key = JSON.stringify([kind, ...ends]);
     if (seen.has(key)) errors.push('Có quan hệ trùng trong bản nháp.');
     seen.add(key);
-    if (kind === 'prerequisite' || kind === 'prior') {
+    if (kind === 'prerequisite') {
       const targets = outgoing.get(from) ?? [];
       targets.push({ to, edgeId: id });
       outgoing.set(from, targets);
@@ -313,7 +335,7 @@ export function validateRelationsDetailed(subjectIds: string[], relations: Relat
     if (state.has(id)) continue;
     stack.push({ nodeId: id });
     if (dfs(id)) {
-      errors.push('Các quan hệ tiên quyết (TQ) và học trước (HT) tạo thành chu trình.');
+      errors.push('Các quan hệ tiên quyết (TQ) tạo thành chu trình.');
       break;
     }
     stack.pop();
@@ -457,7 +479,7 @@ export function validateGradeScheme(components: GradeComponent[]): string | unde
 }
 
 const edgeTypes: Record<RelationKind, string> = {
-  prerequisite: 'PREREQUISITE', prior: 'PRIOR_STUDY', supporting: 'SUPPORTING', corequisite: 'COREQUISITE',
+  prerequisite: 'PREREQUISITE', supporting: 'SUPPORTING', corequisite: 'COREQUISITE',
 };
 
 export function toProgramGraph(major: Major, program: Program, subjects: Subject[], relations: Relation[]): KnowledgeGraphData {

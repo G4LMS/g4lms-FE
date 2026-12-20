@@ -571,7 +571,7 @@ function StudentCourseDetail({ tab }: { tab: DetailTab }) {
                               ? (isVi ? `Đạt (≥ ${Math.round(item.passScorePct ?? 70)}%)` : 'Passed')
                               : status === 'failed'
                                 ? (isVi ? 'Chưa đạt' : 'Not passed')
-                                : (isVi ? 'Chưa làm' : 'Not started');
+                                : (isVi ? 'Chưa đủ dữ liệu đánh giá' : 'Insufficient assessment data');
                           const formattedTime = item.submittedAt
                             ? new Date(item.submittedAt).toLocaleString(isVi ? 'vi-VN' : 'en-US', {
                                 dateStyle: 'short',

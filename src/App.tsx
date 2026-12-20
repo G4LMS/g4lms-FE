@@ -21,8 +21,10 @@ import CourseFilesPage from './pages/CourseFilesPage';
 import CourseQuizzesPage from './pages/CourseQuizzesPage';
 import CourseAttendancePage from './pages/CourseAttendancePage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
+import AdminAnnouncementsPage from './pages/AdminAnnouncementsPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import AdminProgramManagementPage from './pages/AdminProgramManagementPage';
+import AdminEnrollmentsPage from './pages/AdminEnrollmentsPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import StudentNodeLearnPage from './pages/StudentNodeLearnPage';
 import StudentPreferencesPage from './pages/StudentPreferencesPage';
@@ -32,7 +34,7 @@ import MessagesPage from './pages/MessagesPage';
 import { FacultyAccountPage } from './pages/FacultyWorkspacePage';
 import { AcademicNotFound, AcademicWorkspace } from './features/academic/Workspace';
 import { FacultyOverview, MajorsPage, ProgramDetailsPage, ProgramsPage, SubjectDetailsPage, SubjectsPage } from './features/academic/CatalogPages';
-import { MasterGraphPage, ProgramDraftsPage, ProgramVersionPage } from './features/academic/MasterGraphPages';
+import { MasterGraphPage, ProgramVersionPage } from './features/academic/MasterGraphPages';
 import { ProgramGraphWizardPage } from './features/academic/ProgramGraphWizardPage';
 import { AdminAcademicPage } from './features/academic/AdminAcademicPages';
 import { CourseAccess } from './features/auth/CourseAccess';
@@ -86,16 +88,16 @@ const facultyRoutes = () => <>
 </>;
 
 const adminAcademicRoutes = () => <>
-  <Route path="master-graph" element={<MasterGraphPage />} />
-  <Route path="master-graph/drafts" element={<ProgramDraftsPage />} />
-  <Route path="program-reviews" element={<ProgramDraftsPage />} />
-  <Route path="master-graph/versions/:versionId" element={<ProgramVersionPage />} />
-  <Route path="faculties" element={<Navigate to="/admin/program-management?tab=reviews" replace />} />
-  <Route path="permissions" element={<AdminAcademicPage key="permissions" section="permissions" />} />
+  <Route path="master-graph" element={<Navigate to="/admin/program-management" replace />} />
+  <Route path="master-graph/drafts" element={<Navigate to="/admin/program-management" replace />} />
+  <Route path="program-reviews" element={<Navigate to="/admin/program-management" replace />} />
+  <Route path="master-graph/versions/:versionId" element={<Navigate to="/admin/program-management" replace />} />
+  <Route path="faculties" element={<Navigate to="/admin/program-management" replace />} />
+  <Route path="permissions" element={<Navigate to="/admin/users?tab=faculty-delegation" replace />} />
   <Route path="student-records" element={<AdminAcademicPage key="student-records" section="student-records" />} />
-  <Route path="terms" element={<Navigate to="/admin/program-management?tab=terms" replace />} />
-  <Route path="sections" element={<Navigate to="/admin/program-management?tab=sections" replace />} />
-  <Route path="section-enrollments" element={<Navigate to="/admin/program-management?tab=enrollments" replace />} />
+  <Route path="terms" element={<Navigate to="/admin/program-management" replace />} />
+  <Route path="sections" element={<Navigate to="/admin/program-management" replace />} />
+  <Route path="section-enrollments" element={<Navigate to="/admin/enrollments" replace />} />
 </>;
 
 export default function App() {
@@ -154,9 +156,10 @@ export default function App() {
 
       <Route path="/admin" element={<Guard roles={['admin']}><Outlet /></Guard>}>
         <Route index element={<AdminDashboardPage />} />
+        <Route path="announcements" element={<AdminAnnouncementsPage />} />
         <Route path="users" element={<AdminUsersPage />} />
         <Route path="program-management" element={<AdminProgramManagementPage />} />
-        <Route path="enrollments" element={<Navigate to="/admin/program-management?tab=enrollments" replace />} />
+        <Route path="enrollments" element={<AdminEnrollmentsPage />} />
         <Route element={<AcademicWorkspace role="admin" />}>
           {adminAcademicRoutes()}
         </Route>
