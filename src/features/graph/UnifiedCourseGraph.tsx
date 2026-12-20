@@ -23,7 +23,7 @@ export function UnifiedCourseGraph({ role }: Props) {
   const { language } = useLanguage();
   const isVi = language === 'vi';
   const { courseId = '' } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const nav = useNavigate();
 
   const initialViewParam = searchParams.get('view');
@@ -37,6 +37,7 @@ export function UnifiedCourseGraph({ role }: Props) {
   );
   const [actionError, setActionError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
+  const [manualTerm, setManualTerm] = useState('');
   const [publishingDraft, setPublishingDraft] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -44,6 +45,11 @@ export function UnifiedCourseGraph({ role }: Props) {
   const { data: knowledgeGraph, loading: kgLoading, error: kgError } = useAsync(
     () => (courseId ? api.getKnowledgeGraph(courseId) : Promise.resolve(null)),
     [courseId, reloadTick],
+  );
+  const showPath = !canEdit && (view === 'path' || view === 'list');
+  const { data: learningPath, loading: pathLoading, error: pathError } = useAsync(
+    () => !canEdit && courseId ? api.getStudentLearningPath(courseId) : Promise.resolve(null),
+    [canEdit, courseId, reloadTick],
   );
   const { data: graphDrafts } = useAsync(
     () => (canEdit && courseId && authoringMode === 'editor' ? api.listGraphDrafts(courseId).catch(() => []) : Promise.resolve([])),
@@ -95,25 +101,44 @@ export function UnifiedCourseGraph({ role }: Props) {
     }
   }, [isD5Completed, authoringMode]);
 
+  const selectStructure = () => {
+    if (canEdit && searchParams.has('view')) {
+      const params = new URLSearchParams(searchParams);
+      params.delete('view');
+      setSearchParams(params);
+    }
+    setView('structure');
+  };
+
+  const openAuthoring = () => {
+    const params = new URLSearchParams(searchParams);
+    params.set('view', 'authoring');
+    setSearchParams(params);
+  };
+
   const refreshGraph = () => setReloadTick((tick) => tick + 1);
 
   const handlePublishManualDraft = async () => {
-    if (!canEdit || !openManualDraft || publishingDraft) return;
+    const term = Number(manualTerm);
+    if (!canEdit || !openManualDraft || publishingDraft || !Number.isSafeInteger(term) || term < 1) return;
     setPublishingDraft(true);
     setActionError('');
     setActionMessage('');
     try {
-      await api.publishCourseGraph(
+      const outline = await api.getOutlineDraft(courseId);
+      if (outline.masterVersion == null) throw new Error('Chưa có phiên bản Master để phát hành.');
+      const result = await api.publishCourseGraph(
         courseId,
         openManualDraft.draftRevision,
-        0,
-        `manual-pub-${Date.now()}`,
+        outline.masterVersion,
+        `manual-pub-${openManualDraft.draftId}-${openManualDraft.draftRevision}-${outline.masterVersion}-${term}`,
         openManualDraft.draftId,
+        term,
       );
       setActionMessage(
         isVi
-          ? 'Đã xuất bản các thay đổi hiệu chỉnh sang Đồ thị môn học và Neo4j!'
-          : 'Published manual edits to Course Graph and Neo4j!',
+          ? result.state === 'PUBLISHING' ? 'Đang đồng bộ bản phát hành.' : 'Đã phát hành bản hiệu chỉnh.'
+          : result.state === 'PUBLISHING' ? 'Publication is syncing.' : 'Draft published.',
       );
       refreshGraph();
     } catch (reason) {
@@ -278,8 +303,8 @@ export function UnifiedCourseGraph({ role }: Props) {
     ? ['Lộ trình', 'Nội dung', 'Học viên']
     : ['Path', 'Content', 'Students'];
   const studentTabs = isVi
-    ? ['Lộ trình kiến nghị', 'Nội dung', 'Điểm số']
-    : ['Recommended path', 'Content', 'Grades'];
+    ? ['Lộ trình theo tuần', 'Nội dung', 'Điểm số']
+    : ['Weekly learning path', 'Content', 'Grades'];
   const tabs = canEdit ? teacherTabs : studentTabs;
 
   const onTabClick = (index: number) => {
@@ -301,18 +326,6 @@ export function UnifiedCourseGraph({ role }: Props) {
   return (
     <div className={`page graph-page${canEdit ? ' teacher' : ''}`}>
       <AppHeader showEditToggle={showAuthoringEditor} editMode={editMode} onEditModeChange={setEditMode} />
-
-      {!(view === 'authoring' && canEdit) && (
-        <div className="crumbs top">
-          <a onClick={() => nav(canEdit ? '/teacher/courses' : '/home')}>{isVi ? 'Trang chủ' : 'Home'}</a>
-          <i>›</i>
-          <a onClick={() => nav(canEdit ? '/teacher/courses' : '/courses')}>{isVi ? 'Khóa học của tôi' : 'My courses'}</a>
-          <i>›</i>
-          <a>{courseName}</a>
-          <i>›</i>
-          <b>{isVi ? 'Đồ thị tri thức' : 'Knowledge graph'}</b>
-        </div>
-      )}
 
       <div className={`course-subheader${canEdit ? ' teacher' : ' compact-student'}${view === 'authoring' ? ' compact-authoring' : ''}`}>
         <div className="course-subheader-left">
@@ -340,7 +353,7 @@ export function UnifiedCourseGraph({ role }: Props) {
               type="button"
               className={view === 'structure' ? 'on' : ''}
               onClick={() => {
-                setView('structure');
+                selectStructure();
                 refreshGraph();
               }}
             >
@@ -354,7 +367,7 @@ export function UnifiedCourseGraph({ role }: Props) {
               </button>
             )}
             {canEdit && (
-              <button type="button" className={view === 'authoring' ? 'on' : ''} onClick={() => setView('authoring')}>
+              <button type="button" className={view === 'authoring' ? 'on' : ''} onClick={openAuthoring}>
                 <Layers size={12} style={{ marginRight: 4 }} />
                 {isVi ? 'Dựng đồ thị (D1–D4)' : 'Authoring (D1–D4)'}
               </button>
@@ -441,10 +454,12 @@ export function UnifiedCourseGraph({ role }: Props) {
                         <span className="pill-badge amber">
                           {isVi ? `Có thay đổi nháp (Rev ${openManualDraft.draftRevision})` : `Draft Rev ${openManualDraft.draftRevision}`}
                         </span>
+                        <label>Học kỳ áp dụng <input type="number" min={1} step={1} value={manualTerm}
+                          onChange={(event) => setManualTerm(event.target.value)} disabled={publishingDraft} /></label>
                         <button
                           type="button"
                           className="btn btn-primary sm"
-                          disabled={publishingDraft}
+                          disabled={publishingDraft || !Number.isSafeInteger(Number(manualTerm)) || Number(manualTerm) < 1}
                           onClick={handlePublishManualDraft}
                         >
                           {publishingDraft
@@ -464,7 +479,7 @@ export function UnifiedCourseGraph({ role }: Props) {
                     hasPublishedGraph={isD5Completed}
                     onGraphUpdated={refreshGraph}
                     onPublishedGraph={() => {
-                      setView('structure');
+                      selectStructure();
                       refreshGraph();
                     }}
                     onAuthorConceptContent={() => nav(`/teacher/courses/${courseId}/content`)}
@@ -525,16 +540,29 @@ export function UnifiedCourseGraph({ role }: Props) {
                 </div>
               )}
             </div>
+          ) : showPath && (pathLoading || kgLoading) ? (
+            <div className="graph-stage" role="status">Đang tải lộ trình theo tuần…</div>
+          ) : showPath && (pathError || kgError) ? (
+            <div className="empty-wrap">
+              <div className="empty-card">
+                <h2>Chưa tải được lộ trình</h2>
+                <p role="alert">{(pathError ?? kgError)?.message}</p>
+                <button type="button" className="btn btn-outline" onClick={refreshGraph}>Thử lại</button>
+              </div>
+            </div>
+          ) : showPath && learningPath?.steps.length === 0 ? (
+            <div className="empty-wrap"><div className="empty-card">Lớp học phần chưa có bài trong lộ trình.</div></div>
           ) : kgLoading && !knowledgeGraph ? (
             <div className="graph-stage" style={{ display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>
               Đang tải đồ thị tri thức…
             </div>
           ) : knowledgeGraph && knowledgeGraph.nodes.some((n) => n.type !== 'Course') ? (
-            !canEdit && (view === 'path' || view === 'list') ? (
+            showPath && learningPath ? (
               <StudentJourneyViews
                 courseId={courseId}
                 data={knowledgeGraph}
-                mode={view}
+                steps={learningPath.steps}
+                mode={view === 'list' ? 'list' : 'path'}
                 onOpenLearn={(nodeId) => nav(`/courses/${courseId}/learn/${encodeURIComponent(nodeId)}`)}
                 onFocusInGraph={(nodeId) => {
                   setView('structure');
@@ -580,7 +608,7 @@ export function UnifiedCourseGraph({ role }: Props) {
                 </p>
                 {canEdit && (
                   <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-                    <button type="button" className="btn btn-primary" onClick={() => setView('authoring')}>
+                    <button type="button" className="btn btn-primary" onClick={openAuthoring}>
                       <Layers size={12} /> Bắt đầu dựng đồ thị (D1–D4)
                     </button>
                   </div>

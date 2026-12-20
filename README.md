@@ -1,47 +1,37 @@
 # G4LMS Frontend
 
-React 18, TypeScript, D3.js, and Vite frontend for student, teacher, and admin LMS workflows with Knowledge Graph learning paths.
+Giao diện web cho hệ thống **G4LMS (Graph-based Adaptive Learning Management System)** phục vụ 4 vai trò theo đặc tả Chương 3 (`FR01–FR07`, `NFR01–NFR12`):
 
-## Run locally
+- **Sinh viên (`student`)**: Lộ trình học cá nhân hóa, đồ thị tri thức học phần, bài học vi mô, bài kiểm tra cuối bài, gợi ý học bù (`2eX > nX`) và theo dõi tiến độ.
+- **Giảng viên (`teacher`)**: Biên soạn đồ thị học phần (`D1–D4`), bài học vi mô, bài kiểm tra (nhập thủ công & import PDF/Excel/Word), cơ cấu điểm (tùy chọn) và phân tích học tập lớp.
+- **Cán bộ Khoa (`faculty`)**: Quản lý ngành đào tạo, danh mục học phần, khung chương trình đào tạo theo khóa tuyển sinh (`1 khóa = 1 khung duy nhất`), Master Graph và biên tập/phát hành trực tiếp đồ thị chương trình (`K1–K4`).
+- **Quản trị viên (`admin`)**: Trang chủ hướng dẫn, thông báo toàn trường, quản trị tài khoản & ủy quyền cán bộ Khoa, quản trị chương trình/lớp học phần và ghi danh sinh viên.
 
-```powershell
-npm install
+## Công nghệ
+
+- React 18, TypeScript 5.6, Vite 5, React Router 6, D3.js 7, Lucide React
+- Client-side Quiz Importer: `xlsx`, `mammoth`, `pdfjs-dist` (lazy-loaded)
+
+## Cài đặt & Chạy
+
+```bash
+npm ci
+cp .env.example .env.local
 npm run dev
-npm run build
-npm run preview
 ```
 
-By default (`VITE_USE_MOCK_API=true`), the UI uses fixtures and an in-memory mock API in `mockdata/`. Choose **Học viên**, **Giảng viên**, or **Quản trị viên** on the login screen; the mock provider accepts an empty password.
+### Biến môi trường
 
-To connect a backend and the Graph Generator service, copy `.env.example` to `.env.local` and adjust values as needed:
+| Biến | Giá trị mặc định | Mô tả |
+|---|---|---|
+| `VITE_API_BASE_URL` | `/api` | Tiền tố API Core LMS |
+| `VITE_BACKEND_URL` | `http://localhost:8000` | Địa chỉ Backend dùng cho Vite dev proxy |
 
-```dotenv
-VITE_API_URL=/api
-VITE_BACKEND_URL=http://localhost:8000
-VITE_GRAPH_GEN_URL=/graph-gen
-VITE_GRAPH_GEN_TARGET=http://127.0.0.1:8765
-VITE_USE_MOCK_API=false
+## Scripts
+
+```bash
+npm run dev        # Chạy dev server (http://localhost:5173)
+npm run typecheck  # Kiểm tra TypeScript (tsc --noEmit)
+npm run build      # Kiểm tra kiểu và đóng gói production (dist/)
+npm run preview    # Xem trước bản production build
 ```
-
-See the [API contract](docs/api/README.md) for routes, payloads, roles, and error handling, and [UI/UX specification](docs/UI_UX.md) for design tokens, navigation, and role-based flows.
-
-## Structure
-
-```text
-mockdata/                     typed demo fixtures and mock API provider
-src/api/client.ts             typed HTTP adapter; mock/real API switch
-src/api/graphGenerator.ts     Graph Generator service client (generate, job status, publish)
-src/types/                    shared frontend API/domain types
-src/features/                 auth, layout, graph, course index, and teacher authoring UI
-src/pages/                    role-protected LMS pages (student, teacher, admin)
-src/styles/                   shared styles
-src/integrations/             external integrations
-docs/api/README.md            backend API contract
-docs/UI_UX.md                 UI/UX design & interaction specification
-```
-
-## Main Workflows
-
-- **Student:** Course catalog and course index sidebar, recommended & personalized learning paths, interactive knowledge graph, concept lesson view with embedded quick checks and course quizzes, learning preferences, materials, announcements, assignments, grades, attendance history, and messages.
-- **Teacher:** Course management and multi-file uploads (`PDF`, `Word`, `Excel`, `PowerPoint`, `MP4/MOV`, `ZIP`), 4-step Course Graph authoring wizard (**D1. Khung môn học** → **D2. Bài học theo buổi học** → **D3. Sinh quan hệ trên toàn bộ đồ thị** → **D4. Xuất bản Course Graph**) with strict step locking, automatic Step 3 invalidation on Step 2 changes, full-graph node/edge editing (including `Sửa quan hệ` and full-field validation) synced to `/courses/:courseId/graph-drafts`, **Buổi học (Tuần gợi ý)** graph filter, AI review queue, graph health checks, publishing to LMS/Neo4j, announcements, rosters, gradebook, assignment/quiz authoring, attendance management, and messages.
-- **Admin:** User management and system dashboard.

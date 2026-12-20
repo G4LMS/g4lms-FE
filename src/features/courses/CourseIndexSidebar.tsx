@@ -1,3 +1,5 @@
+import { extractChapterMeta } from '../graph/graphHierarchy';
+import { canOpenStep, stepState } from '../graph/studentLearningPath';
 import { BookOpen, CheckCircle2, ChevronDown, List, Lock, PanelLeftClose } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -14,14 +16,6 @@ interface Props {
   inline?: boolean;
 }
 
-function formatChapterLabel(weekNum: number, raw?: unknown): string {
-  const clean = typeof raw === 'string' && raw.trim() ? raw.trim() : '';
-  if (!clean || /^(Tuần|Week|Chương|Chapter)\s+\d+$/i.test(clean)) return `Chương ${weekNum}`;
-  if (/^(Tuần|Week)\s+\d+/i.test(clean)) return clean.replace(/^(Tuần|Week)\s+(\d+)/i, 'Chương $2');
-  if (/^(Chương|Chapter)\s+/i.test(clean)) return clean;
-  return `Chương ${weekNum}: ${clean}`;
-}
-
 export function CourseIndexSidebar({ courseId, role, activeItemId, topOffset = 68, inline = false }: Props) {
   const navigate = useNavigate();
   const { language } = useLanguage();
@@ -29,43 +23,22 @@ export function CourseIndexSidebar({ courseId, role, activeItemId, topOffset = 6
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  const { data: knowledgeGraph, loading } = useAsync(
-    () => (courseId ? api.getKnowledgeGraph(courseId).catch(() => null) : Promise.resolve(null)),
+  const { data: knowledgeGraph, loading, error } = useAsync(
+    () => (courseId ? api.getKnowledgeGraph(courseId) : Promise.resolve(null)),
     [courseId],
   );
 
   const chapters = useMemo(() => {
     const concepts = (knowledgeGraph?.nodes ?? []).filter((n) => n.type === 'Concept');
     if (!concepts.length) return [];
-    const byWeek = new Map<number, { key: string; week: number; title: string; nodes: KnowledgeGraphNode[] }>();
-    for (const n of concepts) {
-      const p = (n.properties ?? {}) as Record<string, unknown>;
-      const wk = Number(p.chapter_number ?? p.week ?? p.default_week ?? 1) || 1;
-      const title = formatChapterLabel(wk, p.chapter_title ?? p.chapterTitle);
-      const existing = byWeek.get(wk);
-      if (existing) {
-        existing.nodes.push(n);
-        if (title.length > existing.title.length && !/^Chương \d+$/i.test(title)) {
-          existing.title = title;
-        }
-      } else {
-        byWeek.set(wk, { key: `ch-${wk}`, week: wk, title, nodes: [n] });
-      }
+    const groups = new Map<string, { key: string; sortOrder: number; title: string; nodes: KnowledgeGraphNode[] }>();
+    for (const node of concepts) {
+      const chapter = extractChapterMeta(node);
+      const group = groups.get(chapter.key);
+      if (group) group.nodes.push(node);
+      else groups.set(chapter.key, { key: chapter.key, sortOrder: chapter.sortOrder, title: chapter.name, nodes: [node] });
     }
-    return Array.from(byWeek.values())
-      .sort((a, b) => a.week - b.week)
-      .map((ch) => ({
-        ...ch,
-        nodes: [...ch.nodes].sort((a, b) => {
-          const sa = Number((a.properties ?? {}).step_seq);
-          const sb = Number((b.properties ?? {}).step_seq);
-          const hasA = Number.isFinite(sa) && sa > 0;
-          const hasB = Number.isFinite(sb) && sb > 0;
-          if (hasA && hasB && sa !== sb) return sa - sb;
-          if (hasA !== hasB) return hasA ? -1 : 1;
-          return a.name.localeCompare(b.name);
-        }),
-      }));
+    return [...groups.values()].sort((a, b) => a.sortOrder - b.sortOrder);
   }, [knowledgeGraph]);
 
   useEffect(() => {
@@ -150,7 +123,8 @@ export function CourseIndexSidebar({ courseId, role, activeItemId, topOffset = 6
                   {isVi ? 'Đang tải danh sách khái niệm...' : 'Loading chapters...'}
                 </p>
               )}
-              {!loading && !chapters.length && (
+              {error && <p role="alert" className="form-error">{error.message}</p>}
+              {!error && !loading && !chapters.length && (
                 <p className="muted-s" style={{ padding: 14 }}>
                   {isVi ? 'Chưa có khái niệm nào được xuất bản.' : 'No published concepts yet.'}
                 </p>
@@ -189,8 +163,8 @@ export function CourseIndexSidebar({ courseId, role, activeItemId, topOffset = 6
                       <div style={{ padding: '0 8px 8px 26px', display: 'flex', flexDirection: 'column', gap: 3 }}>
                         {ch.nodes.map((node) => {
                           const p = (node.properties ?? {}) as Record<string, unknown>;
-                          const ls = String(p.learning_state ?? p.learningState ?? 'unlearned');
-                          const isLocked = role === 'student' && ls === 'locked';
+                          const ls = stepState(String(p.learning_state ?? ''));
+                          const isLocked = role === 'student' && !canOpenStep(ls);
                           const isDone = ls === 'mastered';
                           return (
                             <button

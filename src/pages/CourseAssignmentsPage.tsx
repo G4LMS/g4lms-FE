@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ClipboardList, Clock3, FileText, Paperclip, Send, X } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/client';
+import { useDialog } from '../features/common/DialogProvider';
 import { AppHeader } from '../features/layout/AppHeader';
 import { useAuth } from '../features/auth/AuthContext';
 import { useAsync } from '../features/common/useAsync';
@@ -23,6 +24,7 @@ function toDatetimeLocalValue(iso: string) {
 }
 
 export default function CourseAssignmentsPage() {
+  const dialog = useDialog();
   const { courseId = '' } = useParams();
   const { user } = useAuth();
   const { language } = useLanguage();
@@ -38,6 +40,17 @@ export default function CourseAssignmentsPage() {
   const [description, setDescription] = useState('');
   const [dueAt, setDueAt] = useState('');
   const [maxScore, setMaxScore] = useState('10');
+  // TODO(BE-CONTRACT): Load course assessment_rules from Core LMS when endpoint is available.
+  const gradeScheme = null as { version?: string; components: Array<{ name: string; weight: number }> } | null;
+  const gradeMapKey = `g4lms.mock.assignmentGrade.${courseId}`;
+  const [gradeMap, setGradeMap] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(gradeMapKey) ?? '{}') as Record<string, string>;
+    } catch {
+      return {};
+    }
+  });
+  const [gradeComponent, setGradeComponent] = useState('');
   const [submissionText, setSubmissionText] = useState<Record<string, string>>({});
   const [submissionFiles, setSubmissionFiles] = useState<Record<string, File | null>>({});
   const [actionError, setActionError] = useState('');
@@ -59,6 +72,7 @@ export default function CourseAssignmentsPage() {
     setDescription('');
     setDueAt('');
     setMaxScore('10');
+    setGradeComponent('');
   };
 
   const startEdit = (assignment: Assignment) => {
@@ -67,6 +81,7 @@ export default function CourseAssignmentsPage() {
     setDescription(assignment.description);
     setDueAt(toDatetimeLocalValue(assignment.dueAt));
     setMaxScore(String(assignment.maxScore));
+    setGradeComponent(gradeMap[assignment.id] ?? '');
     setActionError('');
     setActionMessage('');
   };
@@ -85,6 +100,11 @@ export default function CourseAssignmentsPage() {
           maxScore: Number(maxScore),
         });
         setAssignments((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+        if (gradeComponent) {
+          const nextMap = { ...gradeMap, [updated.id]: gradeComponent };
+          setGradeMap(nextMap);
+          localStorage.setItem(gradeMapKey, JSON.stringify(nextMap));
+        }
         setActionMessage(isVi ? 'Đã cập nhật bài tập.' : 'Assignment updated.');
       } else {
         const item = await api.createAssignment(courseId, {
@@ -94,6 +114,11 @@ export default function CourseAssignmentsPage() {
           maxScore: Number(maxScore),
         });
         setAssignments((current) => [item, ...current]);
+        if (gradeComponent) {
+          const nextMap = { ...gradeMap, [item.id]: gradeComponent };
+          setGradeMap(nextMap);
+          localStorage.setItem(gradeMapKey, JSON.stringify(nextMap));
+        }
         setActionMessage(isVi ? 'Đã tạo bản nháp bài tập.' : 'Draft assignment created.');
       }
       resetForm();
@@ -116,7 +141,7 @@ export default function CourseAssignmentsPage() {
   };
 
   const removeAssignment = async (assignment: Assignment) => {
-    if (!window.confirm(isVi ? `Xóa bài tập "${assignment.title}"?` : `Delete assignment "${assignment.title}"?`)) return;
+    if (!(await dialog.confirm(isVi ? `Xóa bài tập "${assignment.title}"?` : `Delete assignment "${assignment.title}"?`))) return;
     setActionError('');
     setActionMessage('');
     try {
@@ -215,7 +240,7 @@ export default function CourseAssignmentsPage() {
             <span className="profile-kicker">{courseId}</span>
             <h1>{isVi ? (isTeacher ? 'Quản lý bài tập' : 'Bài tập và hạn nộp') : (isTeacher ? 'Manage assignments' : 'Assignments and deadlines')}</h1>
           </div>
-          <span className="assignment-count"><ClipboardList size={15} />{assignments.length}</span>
+          {!loading && !error && <span className="assignment-count"><ClipboardList size={15} />{assignments.length}</span>}
         </div>
 
         {actionError && <p className="form-error" role="alert">{actionError}</p>}
@@ -225,6 +250,18 @@ export default function CourseAssignmentsPage() {
 
         {isTeacher && (
           <form className="assignment-create-card" onSubmit={saveAssignment}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <p className="muted-s" style={{ margin: 0 }}>
+                {gradeScheme
+                  ? `Đã đồng bộ cơ cấu điểm (${gradeScheme.version ?? 'hiện hành'}): chọn thành phần điểm áp dụng hoặc bỏ trống.`
+                  : 'Môn học chưa thiết lập cơ cấu điểm (hoặc đang chờ hợp đồng Core LMS).'}
+              </p>
+              {!gradeScheme && (
+                <Link className="btn btn-outline sm" to={`/teacher/courses/${courseId}/grade-scheme`}>
+                  Thiết lập cơ cấu điểm
+                </Link>
+              )}
+            </div>
             <h2>{editingAssignment ? (isVi ? 'Chỉnh sửa bài tập' : 'Edit assignment') : (isVi ? 'Tạo bài tập' : 'Create assignment')}</h2>
             <label>
               {isVi ? 'Tên bài tập' : 'Title'}
@@ -243,6 +280,19 @@ export default function CourseAssignmentsPage() {
                 {isVi ? 'Thang điểm' : 'Maximum score'}
                 <input required type="number" min="0.5" max="1000" step="0.5" value={maxScore} onChange={(event) => setMaxScore(event.target.value)} />
               </label>
+              {gradeScheme && (
+                <label>
+                  Thành phần điểm (FR11.2)
+                  <select value={gradeComponent} onChange={(event) => setGradeComponent(event.target.value)}>
+                    <option value="">Không gắn thành phần</option>
+                    {gradeScheme.components.map((comp) => (
+                      <option key={comp.name} value={`${comp.name} (${comp.weight}%)`}>
+                        {comp.name} ({comp.weight}%)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
                 <button className="btn btn-primary" type="submit" disabled={busy || !title.trim() || !description.trim() || !dueAt}>
                   {editingAssignment ? (isVi ? 'Cập nhật' : 'Save') : (isVi ? 'Lưu bản nháp' : 'Save draft')}
@@ -279,6 +329,9 @@ export default function CourseAssignmentsPage() {
                           : (isVi ? { not_submitted: 'Chưa nộp', submitted: 'Đã nộp', graded: 'Đã chấm', late: 'Nộp trễ' }[assignment.submissionStatus ?? 'not_submitted'] : assignment.submissionStatus ?? 'not_submitted')}
                     </span>
                     <h2>{assignment.title}</h2>
+                    {gradeMap[assignment.id] && (
+                      <span className="pill-badge" style={{ marginTop: 4 }}>{gradeMap[assignment.id]}</span>
+                    )}
                   </div>
                   <strong>{assignment.maxScore} {isVi ? 'điểm' : 'pts'}</strong>
                 </div>

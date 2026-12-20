@@ -26,7 +26,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
+import { useDialog } from '../common/DialogProvider';
+import { SafeVideoPlayer } from '../common/SafeVideoPlayer';
+import { QuizImportPanel } from './QuizImportPanel';
+import type { ImportedQuizQuestion } from './quizImporter';
 import type {
   ConceptContentOverviewItem,
   ConceptQuiz,
@@ -55,7 +60,7 @@ interface ContentDraftState {
   key: string;
   id?: string | null;
   title: string;
-  role: 'definition' | 'example';
+  role: 'definition' | 'example' | 'video' | 'reference';
   status: 'approved' | 'draft';
   bodyText: string;
   url: string;
@@ -107,11 +112,22 @@ function createEmptyQuestion(index: number): QuizQuestionDraft {
   };
 }
 
-function createEmptyContentDraft(role: 'definition' | 'example', customTitle?: string): ContentDraftState {
+function createEmptyContentDraft(
+  role: 'definition' | 'example' | 'video' | 'reference',
+  customTitle?: string,
+): ContentDraftState {
+  const defaultTitle =
+    role === 'definition'
+      ? 'Nội dung lý thuyết chính'
+      : role === 'example'
+        ? 'Ví dụ minh họa'
+        : role === 'video'
+          ? 'Video bài giảng'
+          : 'Tài liệu tham khảo';
   return {
     key: `new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     id: null,
-    title: customTitle ?? (role === 'definition' ? 'Nội dung lý thuyết chính' : 'Ví dụ minh họa'),
+    title: customTitle ?? defaultTitle,
     role,
     status: 'approved',
     bodyText: '',
@@ -122,8 +138,14 @@ function createEmptyContentDraft(role: 'definition' | 'example', customTitle?: s
 }
 
 function toContentDraft(item: ContentItem): ContentDraftState {
-  const inferredRole: 'definition' | 'example' =
-    item.role === 'example' || item.kind === 'Example' ? 'example' : 'definition';
+  const inferredRole: ContentDraftState['role'] =
+    item.role === 'video' || item.kind === 'Video'
+      ? 'video'
+      : item.role === 'reference' || item.kind === 'Document'
+        ? 'reference'
+        : item.role === 'example' || item.kind === 'Example'
+          ? 'example'
+          : 'definition';
   return {
     key: item.id,
     id: item.id,
@@ -163,6 +185,7 @@ export function ConceptAuthoringWorkspace({
   onBackToGraph,
   onOpenAuthoringWizard,
 }: Props) {
+  const dialog = useDialog();
   const [overview, setOverview] = useState<CourseConceptsContentOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [overviewError, setOverviewError] = useState('');
@@ -198,9 +221,13 @@ export function ConceptAuthoringWorkspace({
   const [quizAttempts, setQuizAttempts] = useState(3);
   const [quizPassPct, setQuizPassPct] = useState(70);
   const [quizStatus, setQuizStatus] = useState<QuizStatus>('published');
+  const [quizGradeComponent, setQuizGradeComponent] = useState('');
+  // TODO(BE-CONTRACT): Load course grade scheme from Core LMS assessment_rules endpoint.
+  const gradeScheme = null as { components: Array<{ name: string; weight: number }> } | null;
   const [quizSettingsOpen, setQuizSettingsOpen] = useState(false);
   const [openExplanationByQid, setOpenExplanationByQid] = useState<Record<string, boolean>>({});
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestionDraft[]>([createEmptyQuestion(1)]);
+  const [quizEntryMode, setQuizEntryMode] = useState<'manual' | 'import'>('manual');
 
   // Concept metadata state
   const [metaTitle, setMetaTitle] = useState('');
@@ -414,7 +441,7 @@ export function ConceptAuthoringWorkspace({
     setDirtyContentKeys((prev) => ({ ...prev, [key]: true }));
   };
 
-  const appendNewDraft = (role: 'definition' | 'example', title?: string) => {
+  const appendNewDraft = (role: ContentDraftState['role'], title?: string) => {
     const next = createEmptyContentDraft(role, title);
     setContentDrafts((prev) => [...prev, next]);
     setDirtyContentKeys((prev) => ({ ...prev, [next.key]: true }));
@@ -518,7 +545,7 @@ export function ConceptAuthoringWorkspace({
       });
       return;
     }
-    if (!window.confirm(`Xóa mục nội dung "${draft.title}"?`)) return;
+    if (!(await dialog.confirm(`Xóa mục nội dung "${draft.title}"?`))) return;
     setSavingKey(`content-del-${draft.key}`);
     setActionError('');
     setActionMessage('');
@@ -641,7 +668,7 @@ export function ConceptAuthoringWorkspace({
 
   const handleDeleteQuiz = async () => {
     if (!nodeData || !editingQuizId) return;
-    if (!window.confirm(`Xóa bài kiểm tra "${quizTitle}" của khái niệm này?`)) return;
+    if (!(await dialog.confirm(`Xóa bài kiểm tra "${quizTitle}" của khái niệm này?`))) return;
     setSavingKey('quiz-delete');
     setActionError('');
     setActionMessage('');
@@ -1029,6 +1056,13 @@ export function ConceptAuthoringWorkspace({
                       >
                         <Plus size={12} /> Ví dụ
                       </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline sm"
+                        onClick={() => appendNewDraft('video')}
+                      >
+                        <Plus size={12} /> Video
+                      </button>
                     </div>
                   </div>
 
@@ -1183,11 +1217,13 @@ export function ConceptAuthoringWorkspace({
                                   <select
                                     value={draft.role}
                                     onChange={(e) =>
-                                      updateDraftField(draft.key, { role: e.target.value as 'definition' | 'example' })
+                                      updateDraftField(draft.key, { role: e.target.value as ContentDraftState['role'] })
                                     }
                                   >
                                     <option value="definition">Lý thuyết / Định nghĩa</option>
                                     <option value="example">Ví dụ minh họa</option>
+                                    <option value="video">Video bài giảng</option>
+                                    <option value="reference">Tài liệu tham khảo</option>
                                   </select>
                                 </label>
                                 <label style={{ flex: '1 1 170px' }}>
@@ -1214,7 +1250,7 @@ export function ConceptAuthoringWorkspace({
                                 />
                               </label>
 
-                              {!refsOpen ? (
+                              {!refsOpen && draft.role !== 'video' ? (
                                 <div>
                                   <button
                                     type="button"
@@ -1256,6 +1292,12 @@ export function ConceptAuthoringWorkspace({
                                       />
                                     </label>
                                   </div>
+                                </div>
+                              )}
+                              {draft.role === 'video' && draft.url.trim() && (
+                                <div style={{ marginTop: 8 }}>
+                                  <span className="muted-xs" style={{ display: 'block', marginBottom: 6 }}>Xem trước video:</span>
+                                  <SafeVideoPlayer url={draft.url} title={draft.title} transcript={draft.bodyText} />
                                 </div>
                               )}
                             </div>
@@ -1422,10 +1464,83 @@ export function ConceptAuthoringWorkspace({
                             />
                           </label>
                         </div>
+                        <div style={{ marginTop: 10 }}>
+                          {gradeScheme ? (
+                            <label>
+                              <span>Thành phần điểm (tùy chọn)</span>
+                              <select value={quizGradeComponent} onChange={(e) => setQuizGradeComponent(e.target.value)}>
+                                <option value="">Không gắn thành phần điểm</option>
+                                {gradeScheme.components.map((comp) => (
+                                  <option key={comp.name} value={`${comp.name} (${comp.weight}%)`}>
+                                    {comp.name} ({comp.weight}%)
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                              <span className="muted-s">Chưa có cơ cấu điểm cho môn này.</span>
+                              <Link className="btn btn-outline sm" to={`/teacher/courses/${courseId}/grade-scheme`}>
+                                Thiết lập cơ cấu điểm
+                              </Link>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
 
+                  {/* Two equal entry modes: Manual vs Import */}
+                  <div className="tabs-pill course-detail-tabs" style={{ marginBottom: 12 }}>
+                    <button
+                      type="button"
+                      className={quizEntryMode === 'manual' ? 'on' : ''}
+                      onClick={() => setQuizEntryMode('manual')}
+                    >
+                      Nhập thủ công ({quizQuestions.length} câu)
+                    </button>
+                    <button
+                      type="button"
+                      className={quizEntryMode === 'import' ? 'on' : ''}
+                      onClick={() => setQuizEntryMode('import')}
+                    >
+                      Import từ file PDF / Excel / Word
+                    </button>
+                  </div>
+
+                  {quizEntryMode === 'import' ? (
+                    <QuizImportPanel
+                      existingCount={quizQuestions.length}
+                      onApply={(imported: ImportedQuizQuestion[], mode: 'append' | 'replace') => {
+                        const mapped: QuizQuestionDraft[] = imported.map((item, idx) => {
+                          const seed = `q-imp-${Date.now()}-${idx + 1}`;
+                          const opts = item.options.map((text, oIdx) => ({
+                            id: makeOptionId(seed, oIdx),
+                            text,
+                          }));
+                          const correctOpt = opts[item.correctIndex]?.id ?? opts[0]?.id ?? '';
+                          return {
+                            id: seed,
+                            prompt: item.prompt,
+                            options: opts,
+                            correctOptionId: correctOpt,
+                            explanation: item.explanation,
+                            bloomLevel: item.bloomLevel,
+                            points: item.points,
+                            status: 'approved',
+                          };
+                        });
+                        setQuizQuestions((prev) => (mode === 'replace' ? mapped : [...prev, ...mapped]));
+                        setQuizEntryMode('manual');
+                        setActionMessage(
+                          mode === 'replace'
+                            ? `Đã thay thế bằng ${mapped.length} câu hỏi từ tệp. Hãy kiểm tra và bấm Lưu bản nháp / Lưu & Xuất bản.`
+                            : `Đã gộp thêm ${mapped.length} câu hỏi từ tệp vào Quiz hiện tại.`,
+                        );
+                      }}
+                    />
+                  ) : (
+                  <>
                   {/* Questions List */}
                   <div className="concept-cards-stack">
                     {quizQuestions.map((q, qIdx) => {
@@ -1615,6 +1730,8 @@ export function ConceptAuthoringWorkspace({
                       </button>
                     </div>
                   </div>
+                  </>
+                  )}
                 </div>
               )}
 

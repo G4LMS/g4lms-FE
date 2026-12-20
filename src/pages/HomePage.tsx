@@ -20,7 +20,6 @@ import { useAuth } from "../features/auth/AuthContext";
 import { useLanguage } from "../features/i18n/LanguageContext";
 import { api } from "../api/client";
 import { useAsync } from "../features/common/useAsync";
-import type { HomeSlide } from "../types";
 
 type AnnouncementScope = "all" | "global" | "course";
 
@@ -61,22 +60,7 @@ export const HomePage: React.FC = () => {
   const { data: dashboardData } = useAsync(() => api.getDashboard(), []);
   const { data: homeAnnouncements } = useAsync(() => api.getHomeAnnouncements(), []);
 
-  const slides = useMemo<HomeSlide[]>(() => {
-    const raw = slidesData ?? [];
-    if (raw.length > 0) return raw;
-    return [
-      {
-        id: "default-hero",
-        titleVi: "Học tập thích ứng theo Đồ thị Tri thức",
-        titleEn: "Adaptive Learning with Knowledge Graph",
-        subtitleVi: "Theo dõi lộ trình từng chương, nắm chắc khái niệm tiên quyết và chuẩn đầu ra môn học.",
-        subtitleEn: "Follow chapter learning paths, master prerequisites, and track course learning outcomes.",
-        linkVi: "Khám phá ngay",
-        linkEn: "Explore now",
-        imageUrl: "",
-      },
-    ];
-  }, [slidesData]);
+  const slides = slidesData ?? [];
 
   const coursesList = isTeacher ? (teacherCourses ?? []) : (studentCourses ?? []);
   const firstCourse = coursesList[0] ?? null;
@@ -142,20 +126,22 @@ export const HomePage: React.FC = () => {
       {/* Personalized Hero Slider Banner */}
       <section className="home-hero">
         {error && <p className="form-error" role="alert">{error.message}</p>}
-        {slides.map((slide, index) => {
-          const subtitle =
-            language === "en"
-              ? slide.subtitleEn
-              : slide.subtitleVi.replace(/từng tuần/gi, "từng chương");
+        {(slides.length ? slides : [null]).map((slide, index) => {
+          const title = slide
+            ? isVi ? slide.titleVi : slide.titleEn
+            : isVi ? "Học tập theo Lộ trình Tri thức" : "Knowledge Graph Learning";
+          const subtitle = slide
+            ? isVi ? slide.subtitleVi : slide.subtitleEn
+            : isVi ? "Xem học phần, bài học theo tuần và kiến thức tiên quyết." : "Browse courses, weekly lessons, and prerequisites.";
           return (
             <div
-              key={slide.id}
+              key={slide?.id ?? "intro"}
               className={`home-slide ${index === currentSlide ? "active" : ""}`}
             >
-              {slide.imageUrl && (
+              {slide?.imageUrl && (
                 <img
                   src={slide.imageUrl}
-                  alt={language === "vi" ? slide.titleVi : slide.titleEn}
+                  alt={title}
                   className="home-slide-image"
                 />
               )}
@@ -171,7 +157,7 @@ export const HomePage: React.FC = () => {
                       {isTeacher ? (isVi ? "Giảng viên" : "Teacher") : (isVi ? "Học viên" : "Student")}
                     </span>
                   </div>
-                  <h2>{language === "en" ? slide.titleEn : slide.titleVi}</h2>
+                  <h2>{title}</h2>
                   <p>{subtitle}</p>
                   <div className="home-hero-actions">
                     <Link to={primaryHeroPath} className="home-hero-cta-primary">
@@ -181,7 +167,7 @@ export const HomePage: React.FC = () => {
                           ? (isTeacher
                               ? (isVi ? `Mở Đồ thị · ${firstCourse.code}` : `Open Graph · ${firstCourse.code}`)
                               : (isVi ? `Tiếp tục lộ trình · ${firstCourse.code}` : `Continue path · ${firstCourse.code}`))
-                          : (language === "en" ? slide.linkEn : slide.linkVi)}
+                          : (isVi ? slide?.linkVi ?? "Xem học phần" : slide?.linkEn ?? "Browse courses")}
                       </span>
                       <ArrowRight size={14} />
                     </Link>

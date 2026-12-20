@@ -1,4 +1,4 @@
-export type Role = 'student' | 'teacher' | 'admin';
+export type Role = 'student' | 'teacher' | 'faculty' | 'admin';
 
 export interface User {
   id: string;
@@ -384,7 +384,9 @@ export interface QuizAttempt {
   id: string;
   quizId: string;
   startedAt: string;
-  expiresAt: string;
+  expiresAt?: string | null;
+  questions?: QuizQuestion[];
+  feedback?: Array<{ questionId: string; explanation: string }>;
   submittedAt?: string;
   score?: number;
   maxScore: number;
@@ -531,6 +533,7 @@ export interface TeacherCourse {
   nodesWithContent: number;
   totalNodes: number;
   theme: CourseTheme;
+  lecturerId?: string | null;
 }
 
 export interface CreateTeacherCourseInput {
@@ -736,7 +739,7 @@ export interface HeatSpot {
 export interface ContentItem {
   id: string;
   kind: 'Definition' | 'Example' | 'Video' | 'Document';
-  role?: 'definition' | 'example';
+  role?: 'definition' | 'example' | 'video' | 'reference';
   status: 'approved' | 'draft';
   title: string;
   bodyText?: string;
@@ -908,6 +911,18 @@ export interface KnowledgeGraphEdge {
   properties?: Record<string, unknown>;
 }
 
+export interface LearningPathStep {
+  nodeId: string;
+  plannedWeek: number | null;
+  dueDate?: string | null;
+  status: string;
+  reason?: string | null;
+}
+
+export interface StudentLearningPath {
+  steps: LearningPathStep[];
+}
+
 export interface KnowledgeGraphData {
   nodes: KnowledgeGraphNode[];
   edges: KnowledgeGraphEdge[];
@@ -942,6 +957,7 @@ export interface OutlineChapter {
   relationPendingCount?: number;
   relationWarnCount?: number;
   publishedMasterVersion?: number | null;
+  requiresSyllabusReview?: boolean;
 }
 
 export interface OutlineLearningOutcome {
@@ -969,6 +985,7 @@ export interface OutlineDraftResponse {
   publishedWeekCount?: number;
   coursePublished?: boolean;
   latestReleaseNo?: number;
+  latestEffectiveTermNo?: number;
   activeJob?: (WorkflowJobResponse & { kind: 'outline' | 'lesson' | 'relation' }) | null;
   activeJobs?: Array<WorkflowJobResponse & { kind: 'outline' | 'lesson' | 'relation' }>;
 }
@@ -1049,7 +1066,10 @@ export interface ChapterLessonItem {
   outcome?: string;
   level?: 'topic' | 'lesson';
   durationMin?: number;
-  defaultWeek?: number;
+  defaultWeek?: number | null;
+  weekStatus?: 'syllabus' | 'confirmed' | 'needs_confirmation' | 'inherited';
+  candidateWeeks?: number[];
+  canonicalId?: string;
   confidence?: number;
   details?: ChapterLessonDetail[];
   evidence?: GraphCitation[];
@@ -1171,6 +1191,8 @@ export interface PublicationStatusResponse {
   publicationId: string;
   releaseNo: number;
   releaseStatus: string;
+  effectiveTermNo?: number;
+  changeClass?: string;
   syncStatus: 'PENDING' | 'SYNCED' | 'FAILED' | 'BLOCKED';
   canRecover: boolean;
   error?: string | null;

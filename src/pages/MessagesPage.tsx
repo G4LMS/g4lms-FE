@@ -30,7 +30,10 @@ export default function MessagesPage() {
   const [sending, setSending] = useState(false);
   const selected = useMemo(() => conversations.find((item) => item.id === selectedId), [conversations, selectedId]);
   const { data: threadData, loading: threadLoading, error: threadError } = useAsync(
-    () => selectedId ? api.getConversationMessages(selectedId) : Promise.resolve([]),
+    async () => ({
+      id: selectedId,
+      messages: selectedId ? await api.getConversationMessages(selectedId) : [],
+    }),
     [selectedId],
   );
 
@@ -41,21 +44,22 @@ export default function MessagesPage() {
     }
   }, [conversationData]);
 
+  const threadReady = threadData?.id === selectedId && !threadLoading && !threadError;
   useEffect(() => {
-    if (threadData) setThread(threadData);
+    setThread(threadData?.messages ?? []);
   }, [threadData]);
 
   useEffect(() => {
-    if (!selected || selected.unreadCount === 0) return;
+    if (!selected || !threadReady || selected.unreadCount === 0) return;
     api.markConversationRead(selected.id)
       .then(() => setConversations((current) => current.map((item) => item.id === selected.id ? { ...item, unreadCount: 0 } : item)))
       .catch((reason: unknown) => setActionError(reason instanceof Error ? reason.message : 'Không thể đánh dấu đã đọc.'));
-  }, [selected]);
+  }, [selected, threadReady]);
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
     const body = messageText.trim();
-    if (!selected || !body) return;
+    if (!selected || !body || sending || !threadReady) return;
     setSending(true);
     setActionError('');
     try {
@@ -75,7 +79,7 @@ export default function MessagesPage() {
   const startConversation = async (event: FormEvent) => {
     event.preventDefault();
     const message = newMessageText.trim();
-    if (!recipientId || !message) return;
+    if (!recipientId || !message || sending || contactsError) return;
     setSending(true);
     setActionError('');
     try {
@@ -134,7 +138,13 @@ export default function MessagesPage() {
             {loading && <p className="muted">{isVi ? 'Đang tải hộp thư...' : 'Loading inbox...'}</p>}
             {conversations.map((conversation) => (
               <button type="button" key={conversation.id} className={`conversation-list-item${selectedId === conversation.id ? ' active' : ''}`}
-                onClick={() => setSelectedId(conversation.id)}>
+                disabled={sending} onClick={() => {
+                  if (conversation.id === selectedId) return;
+                  setThread([]);
+                  setMessageText('');
+                  setActionError('');
+                  setSelectedId(conversation.id);
+                }}>
                 <span className="conversation-avatar">{conversation.initials}</span>
                 <span className="conversation-list-copy">
                   <strong>{conversation.participantName}</strong>
@@ -144,7 +154,7 @@ export default function MessagesPage() {
                 {conversation.unreadCount > 0 && <span className="conversation-unread">{conversation.unreadCount}</span>}
               </button>
             ))}
-            {!loading && !conversations.length && <p className="muted conversation-empty">{isVi ? 'Chưa có cuộc trò chuyện.' : 'No conversations yet.'}</p>}
+            {!loading && !error && !conversations.length && <p className="muted conversation-empty">{isVi ? 'Chưa có cuộc trò chuyện.' : 'No conversations yet.'}</p>}
           </aside>
 
           <section className="conversation-thread">
@@ -156,7 +166,7 @@ export default function MessagesPage() {
                 </header>
                 <div className="conversation-messages" aria-live="polite">
                   {threadLoading && <p className="muted">{isVi ? 'Đang tải tin nhắn...' : 'Loading messages...'}</p>}
-                  {thread.map((message) => {
+                  {threadReady && thread.filter((message) => message.conversationId === selectedId).map((message) => {
                     const mine = message.senderId === user?.id;
                     return (
                       <article key={message.id} className={`conversation-message${mine ? ' mine' : ''}`}>
@@ -165,13 +175,13 @@ export default function MessagesPage() {
                       </article>
                     );
                   })}
-                  {!threadLoading && !thread.length && <p className="muted conversation-empty">{isVi ? 'Chưa có tin nhắn. Hãy gửi lời chào đầu tiên.' : 'No messages yet. Send the first message.'}</p>}
+                  {threadReady && !thread.length && <p className="muted conversation-empty">{isVi ? 'Chưa có tin nhắn. Hãy gửi lời chào đầu tiên.' : 'No messages yet. Send the first message.'}</p>}
                 </div>
                 <form className="conversation-reply" onSubmit={send}>
                   <label htmlFor="conversation-reply">{isVi ? 'Nội dung tin nhắn' : 'Message'}</label>
                   <textarea id="conversation-reply" rows={2} maxLength={4000} value={messageText}
                     onChange={(event) => setMessageText(event.target.value)} placeholder={isVi ? 'Nhập tin nhắn...' : 'Write a message...'} />
-                  <button type="submit" className="btn btn-primary" disabled={sending || !messageText.trim()}>
+                  <button type="submit" className="btn btn-primary" disabled={sending || !threadReady || !messageText.trim()}>
                     <Send size={14} />{isVi ? 'Gửi' : 'Send'}
                   </button>
                 </form>

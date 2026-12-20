@@ -100,13 +100,13 @@ export default function CourseQuizzesPage() {
     <div className="page">
       <AppHeader />
       <main className="container course-quizzes-page">
-        {!isTeacher && <Link className="quiz-back" to={`/courses/${courseId}/content`}>{isVi ? '← Quay lại nội dung môn học' : '← Back to course content'}</Link>}
+        <Link className="quiz-back" to={`${isTeacher ? '/teacher' : ''}/courses/${courseId}/content`}>{isVi ? '← Quay lại nội dung môn học' : '← Back to course content'}</Link>
         <div className="assignments-heading">
           <div>
             <span className="profile-kicker">{courseId}</span>
             <h1>{isVi ? (isTeacher ? 'Quản lý quiz' : 'Quiz và bài kiểm tra') : (isTeacher ? 'Manage quizzes' : 'Quizzes and tests')}</h1>
           </div>
-          <span className="assignment-count"><BookOpenCheck size={15} />{quizzes.length}</span>
+          {!loading && !error && <span className="assignment-count"><BookOpenCheck size={15} />{quizzes.length}</span>}
         </div>
 
         {error && <p className="form-error" role="alert">{error.message}</p>}
@@ -115,6 +115,7 @@ export default function CourseQuizzesPage() {
 
         {isTeacher && (
           <form className="quiz-author-card" onSubmit={createQuiz}>
+            <p className="muted-s">Liên kết quiz với thành phần điểm chính thức đang chờ hợp đồng Core LMS.</p>
             <h2>{isVi ? 'Tạo quiz trắc nghiệm' : 'Create a multiple-choice quiz'}</h2>
             <label>{isVi ? 'Tiêu đề' : 'Title'}<input required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
             <label>{isVi ? 'Mô tả' : 'Description'}<textarea maxLength={2000} rows={2} value={description} onChange={(event) => setDescription(event.target.value)} /></label>

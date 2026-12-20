@@ -132,9 +132,6 @@ export default function CourseFilesPage() {
             </div>
           )}
           <div className="file-upload-actions">
-            {import.meta.env.VITE_USE_MOCK_API !== 'false' && (
-              <p className="muted">{isVi ? 'Chế độ mock chỉ lưu thông tin tệp; cần backend để lưu nội dung thật.' : 'Mock mode stores file metadata only; a backend is required to persist file contents.'}</p>
-            )}
             <button type="submit" className="btn btn-primary" disabled={selectedFiles.length === 0 || uploading}>
               <Upload size={14} />{uploading ? (isVi ? 'Đang tải...' : 'Uploading...') : (isVi ? `Tải lên${selectedFiles.length > 1 ? ` (${selectedFiles.length})` : ''}` : `Upload${selectedFiles.length > 1 ? ` (${selectedFiles.length})` : ''}`)}
             </button>

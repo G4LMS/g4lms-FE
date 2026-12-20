@@ -33,7 +33,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
+import { useDialog } from '../common/DialogProvider';
+import { LessonWeekEditor } from './LessonWeekEditor';
+import { OutlineScheduleEditor } from './OutlineScheduleEditor';
+import { SemesterAuthoringPanel } from './SemesterAuthoringPanel';
 import { GraphHealthPanel } from '../graph/GraphHealthPanel';
 import {
   Neo4jDraftGraph,
@@ -96,7 +100,7 @@ function saveWizardStep(courseId: string, step: Step): void {
 const CHAPTER_STATE_LABEL: Record<ChapterWorkflowState, { text: string; tone: string }> = {
   DRAFT: { text: 'Bản nháp', tone: 'muted' },
   LESSON_REVIEW: { text: 'Chờ duyệt bài học', tone: 'amber' },
-  LESSON_APPROVED: { text: 'Đã duyệt buổi học', tone: 'green' },
+  LESSON_APPROVED: { text: 'Đã duyệt chương', tone: 'green' },
   PUBLISHED: { text: 'Đã xuất bản', tone: 'blue' },
 };
 
@@ -173,6 +177,7 @@ function formatJobError(err?: string): string {
 }
 
 export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph: _hasPublishedGraph = false, onPublishedGraph, onGraphUpdated, onAuthorConceptContent }: Props) {
+  const dialog = useDialog();
   const [step, setStep] = useState<Step>(1);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -252,6 +257,10 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
   const hasInitializedStepRef = useRef(false);
   const [pendingPublicationId, setPendingPublicationId] = useState<string | null>(null);
   const [pubStatus, setPubStatus] = useState<PublicationStatusResponse | null>(null);
+  const [semesterPanel, setSemesterPanel] = useState<'cross' | 'cycle' | 'syllabus' | null>(null);
+  const [effectiveTerm, setEffectiveTerm] = useState('');
+  const [latestEffectiveTerm, setLatestEffectiveTerm] = useState<number>();
+  const publishRequest = useRef<{ signature: string; key: string } | null>(null);
   const [publishWarnings, setPublishWarnings] = useState<string[]>([]);
 
   useEffect(() => {
@@ -261,6 +270,9 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
     setStep3Snapshots([]);
     setSelectedSnapshotId('__latest__');
     setSelectedStep3WeekIds([]);
+    setEffectiveTerm('');
+    setSemesterPanel(null);
+    publishRequest.current = null;
     setActiveBaseSnapshot(null);
     setPublishSnapshotId('');
   }, [courseId]);
@@ -293,6 +305,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       setOutlineRevision(res.revision);
       setMasterVersion(res.masterVersion ?? 0);
       setLatestReleaseNo(res.latestReleaseNo ?? 0);
+      setLatestEffectiveTerm(res.latestEffectiveTermNo);
       setCoursePublishedFromBe(Boolean(res.coursePublished));
       const initialPending =
         res.activeJobs ??
@@ -314,9 +327,8 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
           cancelRequested: res.activeJob.cancelRequested,
         });
       }
-      if (res.outline.chapters.length && !selectedChapterId) {
-        setSelectedChapterId(res.outline.chapters[0].id);
-      }
+      setSelectedChapterId((selected) => res.outline.chapters.some((chapter) => chapter.id === selected)
+        ? selected : (res.outline.chapters[0]?.id ?? ''));
       const approvedIds = res.outline.chapters
         .filter((c) => c.state === 'LESSON_APPROVED' || c.state === 'PUBLISHED')
         .map((c) => c.id);
@@ -361,7 +373,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
     } finally {
       setLoading(false);
     }
-  }, [courseId, selectedChapterId, _hasPublishedGraph]);
+  }, [courseId, _hasPublishedGraph]);
 
   const loadChapterLessons = useCallback(
     async (cid: string, append = false, cursor?: string | null) => {
@@ -381,7 +393,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
           chapters: prev.chapters.map((c) => (c.id === cid ? { ...c, revision: res.revision } : c)),
         }));
       } catch (reason) {
-        setError(reason instanceof Error ? reason.message : 'Không thể tải bài học buổi học.');
+        setError(reason instanceof Error ? reason.message : 'Không thể tải bài học chương.');
       }
     },
     [courseId],
@@ -484,7 +496,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
 
   useEffect(() => {
     void loadOutline();
-  }, [courseId]);
+  }, [loadOutline]);
 
   useEffect(() => {
     if (!loading) {
@@ -700,7 +712,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       const approved = await api.approveOutline(courseId, saved.revision);
       setOutlineState(approved.state);
       setOutlineRevision(approved.revision);
-      setMessage('Đã duyệt Khung môn học (OUTLINE_APPROVED). Bây giờ bạn có thể nạp tài liệu từng buổi học ở Bước 2.');
+      setMessage('Đã duyệt Khung môn học (OUTLINE_APPROVED). Bây giờ bạn có thể nạp tài liệu từng chương ở Bước 2.');
       if (saved.outline.chapters.length && !selectedChapterId) {
         setSelectedChapterId(saved.outline.chapters[0].id);
       }
@@ -732,7 +744,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       await loadOutline();
       await loadChapterLessons(currentChapter.id);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể tải tài liệu buổi học.');
+      setError(reason instanceof Error ? reason.message : 'Không thể tải tài liệu chương.');
     } finally {
       setBusy(false);
     }
@@ -777,10 +789,10 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
     try {
       const res = await api.reopenChapter(courseId, currentChapter.id, currentChapter.revision);
       await invalidateStep3Relations(currentChapter.id, currentChapter.revision);
-      setMessage(`Đã mở lại buổi học ${currentChapter.title} về trạng thái ${res.state}.`);
+      setMessage(`Đã mở lại chương ${currentChapter.title} về trạng thái ${res.state}.`);
       await loadOutline();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể mở lại buổi học.');
+      setError(reason instanceof Error ? reason.message : 'Không thể mở lại chương.');
     } finally {
       setBusy(false);
     }
@@ -821,6 +833,35 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể cập nhật quyết định bài học.');
+    }
+  };
+
+  const saveLessonWeek = async (lesson: ChapterLessonItem, week: number) => {
+    if (!currentChapter || busy) return;
+    const chapter = currentChapter;
+    setBusy(true);
+    try {
+      if (chapter.state === 'PUBLISHED' || chapter.mergedInMaster) {
+        if (!lesson.canonicalId) throw new Error('Máy chủ chưa cung cấp mã khái niệm trong Master.');
+        const saved = await api.updateMasterLessonWeeks(courseId, chapter.id, {
+          expectedRevision: chapter.revision,
+          weeks: { [lesson.canonicalId]: week },
+        });
+        setMasterVersion(saved.masterVersion);
+        await loadOutline();
+        await reloadReviewGraph();
+      } else {
+        const saved = await api.reviewChapterLesson(courseId, chapter.id, lesson.id, {
+          decision: lesson.decision,
+          changes: { week },
+          expectedRevision: chapter.revision,
+          ...(lesson.reviewNote ? { reviewNote: lesson.reviewNote } : {}),
+        });
+        setLessons((previous) => previous.map((item) => item.id === lesson.id ? saved.lesson : item));
+      }
+      await loadChapterLessons(chapter.id);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -874,7 +915,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
   const handleApproveAllAndCompleteChapter = async () => {
     if (!currentChapter || !lessons.length) return;
     if (lessons.every((l) => l.decision === 'REJECT')) {
-      setError('Cần duyệt ít nhất 1 bài học trước khi hoàn tất buổi học.');
+      setError('Cần duyệt ít nhất 1 bài học trước khi hoàn tất chương.');
       return;
     }
     setBusy(true);
@@ -912,14 +953,14 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       await loadOutline();
       await loadChapterLessons(currentChapter.id);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể duyệt buổi học.');
+      setError(reason instanceof Error ? reason.message : 'Không thể duyệt chương.');
     } finally {
       setBusy(false);
     }
   };
 
   const handleDiscardChapterDraft = async () => {
-    if (!currentChapter || !window.confirm('Hủy toàn bộ bản nháp bài học của buổi học này? (Tài liệu PDF đã tải vẫn được giữ)')) {
+    if (!currentChapter || !(await dialog.confirm('Hủy toàn bộ bản nháp bài học của chương này? (Tài liệu PDF đã tải vẫn được giữ)'))) {
       return;
     }
     setBusy(true);
@@ -928,7 +969,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       await api.discardChapterLessons(courseId, currentChapter.id, currentChapter.revision);
       await invalidateStep3Relations(currentChapter.id);
       setLessons([]);
-      setMessage('Đã hủy bản nháp bài học của buổi học.');
+      setMessage('Đã hủy bản nháp bài học của chương.');
       await loadOutline();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể hủy bản nháp.');
@@ -974,7 +1015,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
           setUnlockedForRevision(false);
           setPendingPublicationId(null);
           setLatestReleaseNo(st.releaseNo);
-          setMessage(`Xuất bản Course Graph v${st.releaseNo} và đồng bộ Neo4j thành công!`);
+          setMessage(`Phát hành môn v${st.releaseNo} và đồng bộ Neo4j thành công!`);
           await loadOutline();
           onGraphUpdated?.();
         } else if (st.syncStatus === 'FAILED' || st.syncStatus === 'BLOCKED') {
@@ -1013,6 +1054,9 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
         {
           useExplicitContext: true,
           contextWeekIds: extraContextWeekIds,
+          compareChapterIds: extraContextWeekIds.filter((id) => outline.chapters.some((chapter) =>
+            chapter.id === id && (chapter.mergedInMaster || chapter.state === 'PUBLISHED')
+          )),
           baseSnapshotId: activeBaseSnapshot?.draftId ?? null,
         },
       );
@@ -1168,14 +1212,47 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
     }
   };
 
+  const handleMergeChapter = async () => {
+    if (!relationWeekId || busy) return;
+    const input = { expectedRevision: relationRevision, acknowledgedRemovedEdgeIds: [] as string[] };
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      let result;
+      try {
+        result = await api.mergeChapter(courseId, relationWeekId, input);
+      } catch (reason) {
+        const ids = reason instanceof ApiError
+          ? reason.details?.removedEdgeIds ?? reason.details?.removed_edge_ids : undefined;
+        if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === 'string')) throw reason;
+        if (!(await dialog.confirm(`Ghép chương sẽ loại các cạnh sau:\n${ids.map((id) => {
+          const edge = relations.find((item) => item.id === id);
+          return edge ? `${edge.sourceName} → ${edge.targetName}` : id;
+        }).join('\n')}\nXác nhận ghép chương?`))) return;
+        result = await api.mergeChapter(courseId, relationWeekId, { ...input, acknowledgedRemovedEdgeIds: ids });
+      }
+      setMasterVersion(result.masterVersion);
+      setRelationRevision(result.revision);
+      setMessage('Đã ghép chương vào bản nháp môn.');
+      await loadOutline();
+      await loadStep3Workspace(relationWeekId);
+      await reloadReviewGraph();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể ghép chương.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleApproveAndMergeWeek = async (overrideRevision?: number) => {
     if (!relationWeekId) return;
     const pendingRels = relations.filter((r) => r.decision === 'PENDING');
     if (
       pendingRels.length > 0 &&
-      !window.confirm(
-        `Còn ${pendingRels.length} quan hệ chưa bấm duyệt riêng. Hệ thống sẽ tự động duyệt các quan hệ hợp lệ còn lại và lưu thành một phiên bản Bản tạm (Snapshot) mới. Tiếp tục?`,
-      )
+      !(await dialog.confirm(
+        `Còn ${pendingRels.length} quan hệ chưa bấm duyệt riêng. Hệ thống sẽ tự động duyệt các quan hệ hợp lệ còn lại và lưu thành một phiên bản bản nháp mới. Tiếp tục?`,
+      ))
     ) {
       return;
     }
@@ -1230,7 +1307,6 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       setPublishSnapshotId(snapRes.snapshot.draftId);
       setActiveBaseSnapshot(snapRes.snapshot);
       setRelationRevision(snapRes.revision);
-      setMasterVersion(snapRes.snapshot.draftRevision);
       setReviewConfirmed(true);
       setMessage(
         `Đã lưu Bản tạm v${snapRes.snapshot.draftRevision} (${snapRes.snapshot.nodeCount} nút · ${snapRes.snapshot.edgeCount} cạnh) vào course_graph_draft!`,
@@ -1326,7 +1402,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
   };
 
   const handleDiscardRelations = async () => {
-    if (!window.confirm('Xác nhận hủy bản nháp quan hệ của chương đang chọn?')) return;
+    if (!(await dialog.confirm('Xác nhận hủy bản nháp quan hệ của chương đang chọn?'))) return;
     setBusy(true);
     setError('');
     try {
@@ -1345,17 +1421,28 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
 
   /* -------------------- D4 Handlers -------------------- */
   const handlePublish = async () => {
+    const term = Number(effectiveTerm);
+    if (busy || !Number.isSafeInteger(term) || term < 1) return;
+    if (latestEffectiveTerm !== undefined && term <= latestEffectiveTerm) {
+      setError(`Chọn học kỳ sau ${latestEffectiveTerm}.`);
+      return;
+    }
     setBusy(true);
     setError('');
     setMessage('');
     try {
       const targetDraftId = publishSnapshotId || step3Snapshots[0]?.draftId || undefined;
+      const signature = JSON.stringify([courseId, relationRevision, masterVersion, targetDraftId, term]);
+      if (publishRequest.current?.signature !== signature) {
+        publishRequest.current = { signature, key: newIdempotencyKey('publish') };
+      }
       const res = await api.publishCourseGraph(
         courseId,
         relationRevision,
         masterVersion,
-        newIdempotencyKey('publish'),
+        publishRequest.current.key,
         targetDraftId,
+        term,
       );
       setMasterVersion(res.masterVersion);
       setRelationRevision(res.revision);
@@ -1376,13 +1463,28 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
         setJustPublished(true);
         setUnlockedForRevision(false);
         setLatestReleaseNo(res.masterVersion);
-        setMessage(`Xuất bản Course Graph v${res.masterVersion} thành công!`);
+        setMessage(`Phát hành môn v${res.masterVersion} thành công!`);
         onGraphUpdated?.();
       }
       await loadOutline();
     } catch (reason) {
-      const msg = reason instanceof Error ? reason.message : 'Không thể xuất bản Course Graph.';
-      setError(msg);
+      const latestTerm = reason instanceof ApiError ? reason.details?.latestEffectiveTermNo ?? reason.details?.latest_effective_term_no : undefined;
+      if (typeof latestTerm === 'number') setLatestEffectiveTerm(latestTerm);
+      if (reason instanceof ApiError && Array.isArray(reason.details?.errors) && reason.details.errors.length > 0) {
+        const formatted = reason.details.errors.map((entry: unknown) => {
+          if (typeof entry === 'string') return entry;
+          if (entry && typeof entry === 'object') {
+            const e = entry as { code?: unknown; message?: unknown; chapterId?: unknown };
+            const code = typeof e.code === 'string' ? `[${e.code}] ` : '';
+            const msg = typeof e.message === 'string' ? e.message : JSON.stringify(entry);
+            return `${code}${msg}`;
+          }
+          return String(entry);
+        });
+        setError(`${reason.message}: ${formatted.join(' · ')}`);
+      } else {
+        setError(reason instanceof Error ? reason.message : 'Không thể phát hành đồ thị học phần.');
+      }
     } finally {
       setBusy(false);
     }
@@ -1431,20 +1533,24 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
       <div className="wizard-stepper-compact">
         <div className="wizard-stepper-track">
           {[
-            { num: 1 as Step, done: step1Done, title: 'D1. Khung môn học', sub: step1Done ? 'Đã duyệt · Xem lại' : 'Đề cương & LO', locked: false },
-            { num: 2 as Step, done: step2Done, title: 'D2. Bài học theo chương', sub: `${approvedChapters.length}/${outline.chapters.length} chương`, locked: !step1Done },
-            { num: 3 as Step, done: step3Done, title: 'D3. Nối Bản tạm từng chương', sub: `${mergedChapters.length}/${outline.chapters.length} đã gộp${masterVersion > 0 ? ` · v${masterVersion}` : ''}`, locked: !step2Done },
-            { num: 4 as Step, done: hasPublishedRelease && allWeeksMerged, title: 'D4. Xuất bản', sub: justPublished ? `v${latestReleaseNo || masterVersion} · Đã xuất bản` : allWeeksMerged ? 'Sẵn sàng xuất bản' : hasPublishedRelease ? `Đang dùng v${latestReleaseNo || 1}` : 'Chờ nối đủ', locked: !allWeeksMerged && !hasPublishedRelease },
+            { num: 1 as Step, done: step1Done, title: 'D1. Khung môn học', sub: step1Done ? 'Đã duyệt · Xem lại' : 'Đề cương & LO', locked: false, lockTip: '' },
+            { num: 2 as Step, done: step2Done, title: 'D2. Bài học theo chương', sub: `${approvedChapters.length}/${outline.chapters.length} chương`, locked: !step1Done, lockTip: 'Cần duyệt khung môn học (D1) trước.' },
+            { num: 3 as Step, done: step3Done && !relationsStale, title: 'D3. Ghép chương', sub: relationsStale ? 'Cần rà lại quan hệ' : `${mergedChapters.length}/${outline.chapters.length} đã gộp${masterVersion > 0 ? ` · v${masterVersion}` : ''}`, locked: !step2Done, lockTip: 'Cần duyệt ít nhất 1 chương ở D2 trước.', stale: relationsStale },
+            { num: 4 as Step, done: hasPublishedRelease && allWeeksMerged && !relationsStale, title: 'D4. Phát hành môn', sub: justPublished ? `v${latestReleaseNo || masterVersion} · Đã xuất bản` : relationsStale ? 'Cần rà lại D3 trước' : allWeeksMerged ? 'Sẵn sàng xuất bản' : hasPublishedRelease ? `Đang dùng v${latestReleaseNo || 1}` : 'Chờ nối đủ', locked: (!allWeeksMerged && !hasPublishedRelease) || (relationsStale && !hasPublishedRelease), lockTip: 'Cần ghép đủ chương và rà hết cảnh báo ở D3 trước khi phát hành.' },
           ].map((item, idx) => (
             <div key={item.num} className="wizard-step-slot compact">
               <button
                 type="button"
                 disabled={item.locked && step !== item.num}
-                onClick={() => setStep(item.num)}
+                title={item.locked ? item.lockTip : item.title}
+                onClick={() => {
+                  if (item.locked && step !== item.num) return;
+                  setStep(item.num);
+                }}
                 className={`wizard-step-btn compact${step === item.num ? ' active' : ''}${item.done ? ' done' : ''}${item.locked && step !== item.num ? ' locked' : ''}`}
               >
                 <span className="wizard-step-num">
-                  {item.done ? <Check size={12} /> : item.locked && step !== item.num ? <Lock size={11} /> : item.num}
+                  {item.done ? <Check size={12} /> : item.locked && step !== item.num ? <Lock size={11} /> : item.stale ? <AlertTriangle size={11} color="var(--orange)" /> : item.num}
                 </span>
                 <span className="wizard-step-meta">
                   <b>{item.title}</b>
@@ -1642,7 +1748,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             <div>
               <h3>D1. Khung môn học — {courseName}</h3>
               <p className="muted-s">
-                Tải đề cương để AI tạo khung Buổi học & Chuẩn đầu ra (LO). Chỉ sau khi duyệt (<code>OUTLINE_APPROVED</code>) mới được gắn tài liệu buổi học.
+                Tải đề cương để AI tạo khung Chương & Chuẩn đầu ra (LO). Chỉ sau khi duyệt (<code>OUTLINE_APPROVED</code>) mới được gắn tài liệu chương.
               </p>
             </div>
             <div className="wizard-badges">
@@ -1752,7 +1858,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             {/* Chapters */}
             <div className="wizard-card">
               <div className="wizard-card-head">
-                <h4>Danh sách Buổi học</h4>
+                <h4>Danh sách chương</h4>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
@@ -1764,7 +1870,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                         ...prev.chapters,
                         {
                           id: `ch${prev.chapters.length + 1}`,
-                          title: `Buổi học ${prev.chapters.length + 1}: Nội dung mới`,
+                          title: `Chương ${prev.chapters.length + 1}: Nội dung mới`,
                           loCodes: prev.learningOutcomes[0] ? [prev.learningOutcomes[0].code] : [],
                           state: 'DRAFT',
                           revision: 1,
@@ -1774,17 +1880,17 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                     }))
                   }
                 >
-                  <Plus size={12} /> Thêm buổi học
+                  <Plus size={12} /> Thêm chương
                 </button>
               </div>
               {outline.chapters.length === 0 ? (
-                <p className="muted-s">Chưa có Buổi học nào. Hãy tải đề cương PDF hoặc bấm "Thêm buổi học".</p>
+                <p className="muted-s">Chưa có Chương nào. Hãy tải đề cương PDF hoặc bấm "Thêm chương".</p>
               ) : (
                 <div className="wizard-list">
                   {outline.chapters.map((ch, idx) => (
                     <div key={ch.id} className="wizard-row-edit">
                       <span className="pill-badge muted" title={ch.id} style={{ flexShrink: 0 }}>
-                        {ch.sessionLabel ? `Buổi ${ch.sessionLabel}` : `Buổi ${idx + 1}`}
+                        Chương {idx + 1}
                       </span>
                       <input
                         style={{ flex: 1 }}
@@ -1800,7 +1906,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                       <button
                         type="button"
                         className="icon-btn"
-                        aria-label="Xóa buổi học"
+                        aria-label="Xóa chương"
                         disabled={busy || step1Done}
                         onClick={() =>
                           setOutline((prev) => ({
@@ -1818,6 +1924,12 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             </div>
           </div>
 
+          <button type="button" className="btn btn-outline sm" disabled={busy} aria-expanded={semesterPanel === 'syllabus'}
+            onClick={() => setSemesterPanel((current) => current === 'syllabus' ? null : 'syllabus')}>Đổi đề cương</button>
+          {semesterPanel === 'syllabus' && <SemesterAuthoringPanel key={courseId} mode="syllabus" courseId={courseId}
+            revision={outlineRevision} onUpdated={loadOutline} />}
+          <OutlineScheduleEditor outline={outline} disabled={busy || step1Done}
+            onChange={(sessions) => setOutline((previous) => ({ ...previous, sessions }))} />
           <div className="wizard-footer-actions">
             <button type="button" className="btn btn-outline" disabled={busy || step1Done} onClick={handleSaveOutlineDraft}>
               <Save size={13} /> Lưu bản nháp
@@ -1828,11 +1940,11 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
               disabled={busy || step1Done || outline.chapters.length === 0 || outline.learningOutcomes.length === 0}
               onClick={handleApproveOutline}
             >
-              <CheckCircle2 size={13} /> Duyệt khung môn học (OUTLINE_APPROVED)
+              <CheckCircle2 size={13} /> Xác nhận lịch và duyệt khung môn học
             </button>
             {step1Done && (
               <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>
-                Sang Bước 2: Bài học theo buổi học <ArrowRight size={13} />
+                Sang Bước 2: Bài học theo chương <ArrowRight size={13} />
               </button>
             )}
           </div>
@@ -1923,7 +2035,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                           ? (chapterFiles.length === 1
                             ? chapterFiles[0].name
                             : `Đã chọn ${chapterFiles.length} tệp: ${chapterFiles.map((f) => f.name).join(', ')}`)
-                          : 'Chọn tệp tài liệu buổi học (PDF, Slide, Word)...'}
+                          : 'Chọn tệp tài liệu chương (PDF, Slide, Word)...'}
                       </span>
                       <input
                         key={currentChapter.id}
@@ -1972,7 +2084,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                     <div className="wizard-empty-box">
                       <BookOpen size={22} />
                       <p>
-                        Chưa có bài học nào. Hãy tải tài liệu buổi học và bấm <b>Sinh bài học</b>, hoặc tự tạo nút kiến thức khi AI chưa khả dụng.
+                        Chưa có bài học nào. Hãy tải tài liệu chương và bấm <b>Sinh bài học</b>, hoặc tự tạo nút kiến thức khi AI chưa khả dụng.
                       </p>
                       {!chapterLocked && (
                         <button
@@ -2094,7 +2206,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                             {currentChapter.state === 'LESSON_APPROVED' ? (
                               <>
                                 <span className="pill-badge green">
-                                  <CheckCircle2 size={12} /> Đã duyệt buổi học
+                                  <CheckCircle2 size={12} /> Đã duyệt chương
                                 </span>
                                 {(() => {
                                   const nextPendingChapter = outline.chapters.find(
@@ -2110,7 +2222,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                                           setChapterFiles([]);
                                         }}
                                       >
-                                        Buổi tiếp theo <ArrowRight size={12} />
+                                        Chương tiếp theo <ArrowRight size={12} />
                                       </button>
                                     );
                                   }
@@ -2131,8 +2243,8 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                                 disabled={busy || chapterLocked || lessons.every((l) => l.decision === 'REJECT')}
                                 title={
                                   chapterLocked
-                                    ? 'Buổi học đã được xuất bản và khóa chỉnh sửa.'
-                                    : 'Duyệt toàn bộ bài học hợp lệ và hoàn tất buổi học này trong 1 lần bấm'
+                                    ? 'Chương đã được xuất bản và khóa chỉnh sửa.'
+                                    : 'Duyệt toàn bộ bài học hợp lệ và hoàn tất chương này trong 1 lần bấm'
                                 }
                                 onClick={() => void handleApproveAllAndCompleteChapter()}
                               >
@@ -2301,6 +2413,14 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                                     </div>
                                   )}
 
+                                  {(isExpanded || lesson.weekStatus === 'needs_confirmation') && (
+                                    <LessonWeekEditor lesson={lesson}
+                                      schedule={(outline.sessions ?? []).filter((session) =>
+                                        session.topics?.some((topic) => topic.chapter_id === currentChapter.id)
+                                      ).map((session) => session.label)}
+                                      disabled={busy || (chapterLocked && !currentChapter.mergedInMaster && currentChapter.state !== 'PUBLISHED')}
+                                      onSave={(week) => saveLessonWeek(lesson, week)} />
+                                  )}
                                   {isExpanded && (
                                     <div className="lesson-card-details">
                                       {lesson.outcome && (
@@ -2425,6 +2545,13 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
         const totalGraphNodes = reviewGraph?.nodes.filter((n) => n.type !== 'Course').length ?? 0;
         const totalGraphEdges = reviewGraph?.edges.length ?? 0;
         const latestSnapshot = step3Snapshots[0] ?? null;
+        const weekByNode = new Map((reviewGraph?.nodes ?? []).flatMap((node) => {
+          const week = node.properties?.week ?? node.properties?.default_week;
+          const canonical = node.properties?.canonical_id;
+          return typeof week === 'number' && week > 0
+            ? [[node.id, week] as const, ...(typeof canonical === 'string' ? [[canonical, week] as const] : [])]
+            : [];
+        }));
         const snapshotCoveredCount = activeBaseSnapshot
           ? Array.from(new Set([...activeBaseSnapshot.includedWeekIds, ...effectiveSelectedWeekIds])).length
           : effectiveSelectedWeekIds.length;
@@ -2499,6 +2626,8 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                 </div>
 
                 <div className="d3-quick-actions">
+                  <button type="button" className="btn btn-outline sm" disabled={busy || !activeRelationChapter}
+                    onClick={() => void handleMergeChapter()}>Ghép chương vào bản nháp môn</button>
                   <span>Chọn chương ({effectiveSelectedWeekIds.length}/{outline.chapters.length})</span>
                   <div className="d3-quick-links">
                     <button
@@ -2614,7 +2743,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                     <b>
                       {latestSnapshot
                         ? `Bản tạm mới nhất v${latestSnapshot.draftRevision}`
-                        : 'Chưa lưu Bản tạm (Snapshot)'}
+                        : 'Chưa lưu bản nháp'}
                     </b>
                   </div>
                   <small>
@@ -2764,7 +2893,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                           onClick={() => void handleApproveAndMergeWeek()}
                           title="Chốt review và lưu tổ hợp graph hiện tại thành phiên bản Snapshot mới vào course_graph_draft"
                         >
-                          <Save size={13} /> Lưu Bản tạm (Snapshot) <ArrowRight size={12} />
+                          <Save size={13} /> Lưu bản nháp <ArrowRight size={12} />
                         </button>
                       )}
                     </>
@@ -2919,14 +3048,21 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                           const cross = isCrossChapterRel(r);
                           const sChTitle = sChId ? chapterTitleById.get(sChId) : undefined;
                           const tChTitle = tChId ? chapterTitleById.get(tChId) : undefined;
+                          const sourceWeek = weekByNode.get(r.sourceId) ?? weekByNode.get(r.sourceCanonicalId ?? '');
+                          const targetWeek = weekByNode.get(r.targetId) ?? weekByNode.get(r.targetCanonicalId ?? '');
+                          const scheduleConflict = r.relationType === 'PREREQUISITE' && r.strength === 'hard' &&
+                            sourceWeek !== undefined && targetWeek !== undefined && sourceWeek > targetWeek;
                           return (
                             <div key={r.id} className={`wizard-review-card${r.hasWarning ? ' warn' : ''}`} style={{ padding: '10px 12px' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <div style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                   <b>{r.sourceName}</b>
+                                  {sourceWeek !== undefined && <small>Tuần {sourceWeek}</small>}
                                   {sChTitle && <small className="muted-s">({sChTitle})</small>}
                                   <span>→</span>
                                   <b>{r.targetName}</b>
+                                  {targetWeek !== undefined && <small>Tuần {targetWeek}</small>}
+                                  {scheduleConflict && <span className="pill-badge amber">Tiên quyết nằm sau bài phụ thuộc</span>}
                                   {tChTitle && <small className="muted-s">({tChTitle})</small>}
                                   <span className="pill-badge muted">{r.relationType}</span>
                                   {r.relationType === 'PREREQUISITE' && r.strength && (
@@ -3002,6 +3138,22 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                 </button>
               )}
 
+              <div className="wizard-meta-row">
+                <button type="button" className="btn btn-outline sm" disabled={!relationWeekId || busy}
+                  aria-expanded={semesterPanel === 'cycle'}
+                  onClick={() => setSemesterPanel((current) => current === 'cycle' ? null : 'cycle')}>Rà soát chu trình khi ghép</button>
+                <button type="button" className="btn btn-outline sm" disabled={busy}
+                  aria-expanded={semesterPanel === 'cross'}
+                  onClick={() => setSemesterPanel((current) => current === 'cross' ? null : 'cross')}>Duyệt cạnh liên môn</button>
+              </div>
+              {semesterPanel === 'cycle' && <SemesterAuthoringPanel key={relationWeekId} mode="cycle" courseId={courseId}
+                chapterId={relationWeekId} revision={relationRevision} onUpdated={async () => {
+                  await loadOutline();
+                  await loadStep3Workspace();
+                }} />}
+              {semesterPanel === 'cross' && <SemesterAuthoringPanel key={courseId} mode="cross" courseId={courseId}
+                revision={outlineRevision} onUpdated={loadOutline} />}
+
               {/* Slim Incremental Footer Bar */}
               <div className="d3-footer-bar">
                 <button
@@ -3038,7 +3190,7 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
                     title={
                       step3Snapshots.length > 0
                         ? `Chuyển sang Bước 4 để xuất bản Bản tạm (${step3Snapshots.length} snapshot sẵn sàng)`
-                        : 'Cần bấm Lưu Bản tạm (Snapshot) ít nhất 1 lần trước khi xuất bản'
+                        : 'Cần bấm Lưu bản nháp ít nhất 1 lần trước khi xuất bản'
                     }
                     onClick={() => {
                       setReviewConfirmed(true);
@@ -3076,9 +3228,9 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
         <div className="wizard-panel">
           <div className="wizard-panel-head">
             <div>
-              <h3>D4. Xuất bản Course Graph chính thức</h3>
+              <h3>D4. Phát hành môn</h3>
               <p className="muted-s">
-                Chọn phiên bản Bản tạm (Snapshot trong <code>course_graph_draft</code>) để xuất bản chính thức sang Neo4j.
+                Chọn bản nháp đã rà soát và học kỳ áp dụng cho lớp học phần.
               </p>
             </div>
             <span className="pill-badge blue">Bản tạm v{statVer}</span>
@@ -3145,6 +3297,17 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
             </div>
           )}
 
+          <label className="wizard-edit-inline">
+            Học kỳ áp dụng
+            <input type="number" min={latestEffectiveTerm === undefined ? 1 : latestEffectiveTerm + 1}
+              step={1} value={effectiveTerm} onChange={(event) => setEffectiveTerm(event.target.value)}
+              disabled={busy || Boolean(pendingPublicationId)} />
+          </label>
+          {latestEffectiveTerm !== undefined && <p className="muted-s">Học kỳ đã phát hành gần nhất: {latestEffectiveTerm}</p>}
+          {outline.chapters.some((chapter) => chapter.requiresSyllabusReview) && (
+            <p role="alert" className="form-error">Cần rà soát đề cương: {outline.chapters.filter((chapter) =>
+              chapter.requiresSyllabusReview).map((chapter) => chapter.title).join(', ')}</p>
+          )}
           {publishWarnings.length > 0 && (
             <div className="wizard-banner error">
               <AlertTriangle size={14} />
@@ -3157,7 +3320,9 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
               <RefreshCw size={14} />
               <span>
                 Trạng thái đồng bộ Neo4j (Release v{pubStatus.releaseNo}): <b>{pubStatus.syncStatus}</b>
-                {pubStatus.error ? ` — ${pubStatus.error}` : ''}
+                {pubStatus.effectiveTermNo != null && ` · Học kỳ ${pubStatus.effectiveTermNo}`}
+                {pubStatus.changeClass && ` · ${pubStatus.changeClass}`}
+                {pubStatus.error && ` · ${pubStatus.error}`}
               </span>
             </div>
           )}
@@ -3203,15 +3368,15 @@ export function CourseAuthoringWizard({ courseId, courseName, hasPublishedGraph:
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busy || isEditLocked || Boolean(pendingPublicationId) || (!allWeeksMerged && step3Snapshots.length === 0)}
+                disabled={busy || isEditLocked || !Number.isSafeInteger(Number(effectiveTerm)) || Number(effectiveTerm) < 1 || Boolean(pendingPublicationId) || outline.chapters.some((chapter) => chapter.requiresSyllabusReview) || (!allWeeksMerged && step3Snapshots.length === 0) || snapMissingChapters}
                 onClick={handlePublish}
               >
                 <Sparkles size={13} />{' '}
                 {isEditLocked
                   ? 'Đã xuất bản phiên bản mới nhất'
                   : hasPublishedRelease
-                    ? `Xuất bản Snapshot v${statVer} (Release v${(latestReleaseNo || 1) + 1})`
-                    : `Xuất bản Course Graph (v${statVer})`}
+                    ? `Phát hành bản nháp v${statVer} (Release v${(latestReleaseNo || 1) + 1})`
+                    : `Phát hành môn (v${statVer})`}
               </button>
               {hasPublishedRelease && (
                 <button type="button" className="btn btn-outline" onClick={onPublishedGraph}>
